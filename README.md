@@ -1,6 +1,13 @@
-# Kutlo Beta 0.10 for Android 10+
+# Kutlo Beta 0.10.1 for Android 10+
 
-Install over 0.9 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.10 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.10.1 fixes
+
+- Waveform and beat analysis use all channels. The mixer maps samples directly to the output clock. Steady pulse tests cover 60 through 200 BPM at two starting offsets.
+- Snap to beat chooses the closest marker where the entire caption fits inside the trim.
+- Group rotation uses the canvas aspect ratio. Dragging a child accounts for inherited rotation and scale.
+- Draft loading and undo decode layers before replacing any existing state. ZIP imports check media track types. Restoring a preview surface keeps the playhead position.
 
 ## Beat grid
 

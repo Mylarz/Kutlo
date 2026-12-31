@@ -50,9 +50,9 @@ class Art {
         p.setColorFilter(negative);
       } else if (q.style == 2) p.setShadowLayer(step * q.glow / 100f, 0, 0, q.color);
       else p.setShadowLayer(step * .1f, 0, step * .04f, 0xdd000000);
-      int samples = q.blur && (q.motion || !q.keys.isEmpty()) ? 9 : 1;
+      int samples = q.blur && (q.parent != null || q.motion || !q.keys.isEmpty()) ? 9 : 1;
       for (int i = samples - 1; i >= 0; i--) {
-        float[] pose = q.pose(t - i * 5);
+        float[] pose = q.pose(t - i * 5, w, h);
         float x = w * pose[0], y = h * pose[1];
         c.save();
         c.rotate(pose[3], x, y);

@@ -1,6 +1,52 @@
 package studio.pulse;
 
 final class TrackTime {
+  // Keep the output sample clock exact. Rounding via integer microseconds loses
+  // a frame on two out of every three samples at 48 kHz.
+  static long pcmIndex(long outputFrame, long originUs, int rate) {
+    return Math.round(outputFrame * (rate / 48000d) - originUs * (rate / 1000000d));
+  }
+
+  static void analyze(
+      java.nio.ByteBuffer pcm,
+      int offset,
+      int size,
+      int channels,
+      int rate,
+      boolean floating,
+      long originUs,
+      int duration,
+      float[] peaks,
+      float[] energy) {
+    int bytes = floating ? 4 : 2;
+    if (channels <= 0 || channels > 64 || rate <= 0)
+      throw new IllegalArgumentException("Invalid PCM format");
+    int stride = bytes * channels;
+    for (int j = 0; j <= size - stride; j += stride) {
+      long us = originUs + (j / stride) * 1000000L / rate;
+      if (us < 0 || us >= duration * 1000L) continue;
+      int tick = (int) (us / 10000L), index = bin(us, duration, peaks.length);
+      float peak = 0, power = 0;
+      for (int channel = 0; channel < channels; channel++) {
+        int at = offset + j + channel * bytes;
+        float sample = floating ? pcm.getFloat(at) : pcm.getShort(at) / 32768f;
+        peak = Math.max(peak, Math.abs(sample));
+        power += sample * sample;
+      }
+      if (tick < energy.length) energy[tick] += power / channels;
+      peaks[index] = Math.max(peaks[index], Math.min(1, peak));
+    }
+  }
+
+  static int nearestBeat(
+      java.util.NavigableSet<Integer> beats, int start, int length, int in, int out) {
+    if (length <= 0 || length > out - in) return -1;
+    java.util.NavigableSet<Integer> eligible = beats.subSet(in, true, out - length, true);
+    Integer before = eligible.floor(start), after = eligible.ceiling(start);
+    if (before == null) return after == null ? -1 : after;
+    return after == null || start - before <= after - start ? before : after;
+  }
+
   static java.util.TreeSet<Integer> grid(
       double bpm, int anchor, int begin, int end, double stride) {
     if (!(bpm >= 20 && bpm <= 400) || !(stride >= .5 && stride <= 4) || begin >= end)
@@ -34,6 +80,7 @@ final class TrackTime {
     }
     if (total < .001) return null;
     double best = .12;
+    double[] scores = new double[101];
     int lag = 0;
     for (int n = 30; n <= 100; n++) {
       double score = 0;
@@ -41,12 +88,22 @@ final class TrackTime {
         score +=
             onset[i] * (onset[i - n] + .5 * (onset[i - n + 1] + (i == n ? 0 : onset[i - n - 1])));
       score /= total;
+      scores[n] = score;
       if (score > best) {
         best = score;
         lag = n;
       }
     }
     if (lag == 0) return null;
+    // Fractional beats straddle adjacent bins. A multiple of the period can
+    // have a sharper peak even when every individual beat is present.
+    for (int divisor = 3; divisor >= 2; divisor--) {
+      int shorter = (int) Math.round(lag / (double) divisor);
+      if (shorter >= 30 && scores[shorter] >= Math.max(.12, .70 * best)) {
+        lag = shorter;
+        break;
+      }
+    }
     // Refine the coarse 10 ms lag by folding onsets over fractional periods.
     // This keeps the phase aligned across several minutes at non-integral BPM.
     double bestStrength = -1;

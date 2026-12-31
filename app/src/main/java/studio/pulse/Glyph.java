@@ -150,6 +150,15 @@ final class Glyph extends Drawable {
           case "V":
             p.lineTo(x, y = sc.nextFloat());
             break;
+          case "C":
+            p.cubicTo(
+                sc.nextFloat(),
+                sc.nextFloat(),
+                sc.nextFloat(),
+                sc.nextFloat(),
+                x = sc.nextFloat(),
+                y = sc.nextFloat());
+            break;
           case "Q":
             p.quadTo(sc.nextFloat(), sc.nextFloat(), x = sc.nextFloat(), y = sc.nextFloat());
             break;

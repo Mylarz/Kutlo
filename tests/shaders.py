@@ -50,3 +50,18 @@ for mode,want in [(0,(30,45,60)),(1,(100,80,40)),(2,(225,210,195))]:
  rgb=tuple(glReadPixels(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE)[:3])
  print("grade",mode,rgb)
  assert all(abs(a-b)<=1 for a,b in zip(want,rgb))
+
+# The encoder surface is RGB. Verify actual compositing across mask opacities.
+glUniform4f(u('grade'),0,0,0,0)
+glActiveTexture(GL_TEXTURE1)
+glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA)
+for alpha in [0,64,127,255]:
+ glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bytes([0,0,0,alpha]))
+ glDisable(GL_BLEND)
+ glUniform1i(u('mode'),0);glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+ glEnable(GL_BLEND)
+ glUniform1i(u('mode'),2);glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+ rgb=tuple(glReadPixels(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE)[:3])
+ expected=[round(a+(255-2*a)*alpha/255) for a in (10,25,40)]
+ print("mask",alpha,rgb)
+ assert all(abs(a-b)<=1 for a,b in zip(rgb,expected))

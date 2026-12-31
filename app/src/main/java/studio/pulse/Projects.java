@@ -105,7 +105,7 @@ final class Projects extends ScrollView {
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
     e.flex(brand, new View(e));
-    TextView beta = text("BETA  0.10", 11, 0xffb1b5bc);
+    TextView beta = text("BETA  0.10.1", 11, 0xffb1b5bc);
     beta.setLetterSpacing(.08f);
     brand.addView(beta);
     space(22);

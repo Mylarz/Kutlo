@@ -223,7 +223,10 @@ class Tracks {
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 boolean sent = false;
                 float[] bins = new float[720], levels = new float[Math.min(360000, ms / 10 + 1)];
-                int stalls = 0, rate = 44100, channels = 2;
+                int stalls = 0,
+                    rate = 44100,
+                    channels = 2,
+                    encoding = AudioFormat.ENCODING_PCM_16BIT;
                 while (id == generation && ++stalls < 500) {
                   int k = sent ? -1 : decoder.dequeueInputBuffer(3000);
                   if (k >= 0) {
@@ -242,26 +245,26 @@ class Tracks {
                     MediaFormat fmt = decoder.getOutputFormat();
                     rate = fmt.getInteger("sample-rate");
                     channels = fmt.getInteger("channel-count");
+                    encoding =
+                        fmt.getInteger(
+                            MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+                    if (encoding != AudioFormat.ENCODING_PCM_16BIT
+                        && encoding != AudioFormat.ENCODING_PCM_FLOAT) return;
                   }
                   if (n >= 0) {
                     stalls = 0;
                     ByteBuffer b = decoder.getOutputBuffer(n).order(ByteOrder.LITTLE_ENDIAN);
-                    for (int j = 0; j + 1 < info.size; j += 8) {
-                      long us =
-                          offset * 1000L
-                              + info.presentationTimeUs
-                              + j * 500000L / (channels * rate);
-                      int tick = (int) (us / 10000);
-                      if (tick >= 0 && tick < levels.length) {
-                        float sample = b.getShort(info.offset + j) / 32768f;
-                        levels[tick] += sample * sample;
-                      }
-                      int index = TrackTime.bin(us, ms, bins.length);
-                      if (index >= 0 && index < bins.length)
-                        bins[index] =
-                            Math.max(
-                                bins[index], Math.abs((int) b.getShort(info.offset + j)) / 32768f);
-                    }
+                    TrackTime.analyze(
+                        b,
+                        info.offset,
+                        info.size,
+                        channels,
+                        rate,
+                        encoding == AudioFormat.ENCODING_PCM_FLOAT,
+                        offset * 1000L + info.presentationTimeUs,
+                        ms,
+                        bins,
+                        levels);
                     decoder.releaseOutputBuffer(n, false);
                     if ((info.flags & 4) != 0) break;
                   }

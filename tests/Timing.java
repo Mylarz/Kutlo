@@ -226,6 +226,46 @@ class Timing {
     assert !attack.alignAudio(new float[101]);
     assert attack.alignAudio(pulse) && attack.taps[0] == 170 && attack.taps[1] == 670;
     assert lyric.follows(leader) && !leader.follows(lyric);
-    System.out.println("Timing checks passed");
+    for (int frame = 0; frame < 48000; frame++) {
+      assert TrackTime.pcmIndex(frame, 0, 48000) == frame;
+      assert TrackTime.pcmIndex(frame + 1024, 21333, 48000) == frame;
+      assert TrackTime.pcmIndex(frame, 0, 44100) == Math.round(frame * 44100d / 48000);
+    }
+    java.nio.ByteBuffer pcm =
+        java.nio.ByteBuffer.allocate(4 + 48000 * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    pcm.putShort(4 + 480 * 4 + 2, Short.MIN_VALUE);
+    float[] peaks = new float[100], power = new float[100];
+    TrackTime.analyze(pcm, 4, 48000 * 4, 2, 48000, false, 10000, 1000, peaks, power);
+    assert power[2] == .5f && peaks[2] == 1 && power[1] == 0;
+    pcm.putFloat(0, -.75f);
+    TrackTime.analyze(pcm, 0, 4, 1, 44100, true, 0, 1000, peaks, power);
+    assert peaks[0] == .75f && power[0] == .5625f;
+    assert TrackTime.nearestBeat(grid, 1300, 500, 0, 1500) == 750;
+    assert TrackTime.nearestBeat(grid, 200, 500, 300, 1500) == 750;
+    assert TrackTime.nearestBeat(grid, 200, 500, 800, 1200) == -1;
+    Cue child = new Cue("child", 0, 2000);
+    child.parent = leader;
+    child.x = leader.x + .2f;
+    child.y = leader.y;
+    leader.keys.put(500, new float[] {.5f, .5f, 150, 90, 100});
+    for (int width : new int[] {1080, 1920}) {
+      int height = 3000 - width;
+      float[] pose = child.pose(500, width, height);
+      assert Math.abs(pose[0] - .5) < .00001;
+      assert Math.abs((pose[1] - .5) * height - .3 * width) < .001;
+      float[] drag = child.dragDelta(500, 0, 150, width, height);
+      assert Math.abs(drag[0] - 100) < .001 && Math.abs(drag[1]) < .001;
+    }
+    for (int bpm = 60; bpm <= 200; bpm++) {
+      for (double offset : new double[] {0, 17.33}) {
+        float[] pattern = new float[3000];
+        for (double beat = offset; beat < 2999; beat += 6000d / bpm)
+          pattern[(int) Math.round(beat)] = 1;
+        int[] estimate = TrackTime.detect(pattern, 0, 30000);
+        assert estimate != null && Math.abs(estimate[0] - 10 * bpm) <= 2
+            : bpm + " BPM at " + offset;
+      }
+    }
+    System.out.println("Timing checks passed including 282 tempo cases");
   }
 }

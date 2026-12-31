@@ -272,13 +272,10 @@ public class Editor extends Activity {
   final Sequence sequence = new Sequence(this);
   final TreeSet<Integer> beats = new TreeSet<>(), cuts = new TreeSet<>();
 
-  void markers() {
-    beats.clear();
-    cuts.clear();
-    for (String str : prefs.getString("beats", "").split(","))
-      if (!str.isEmpty()) beats.add(Integer.parseInt(str));
-    for (String str : prefs.getString("cuts", "").split(","))
-      if (!str.isEmpty()) cuts.add(Integer.parseInt(str));
+  static TreeSet<Integer> parseMarkers(String source) {
+    TreeSet<Integer> points = new TreeSet<>();
+    for (String str : source.split(",")) if (!str.isEmpty()) points.add(Integer.parseInt(str));
+    return points;
   }
 
   void beat() {
@@ -301,7 +298,7 @@ public class Editor extends Activity {
     if (!ready) return;
     pause();
     ToolPanel panel = new ToolPanel(this).setTitle("BPM");
-    panel.hideTransport = true;
+    panel.closed = this::pause;
     LinearLayout box = panel.column();
     EditText bpm = new EditText(this);
     bpm.setInputType(
@@ -560,7 +557,7 @@ public class Editor extends Activity {
   // Geometry is in video coordinates. Selection guides never enter the export canvas.
   RectF boundsFor(Cue q) {
     float w = overlay.getWidth(), h = overlay.getHeight();
-    float[] p = q.pose(pos);
+    float[] p = q.pose(pos, w, h);
     float x = p[0] * w, y = p[1] * h;
     Paint paint = new Paint(3);
     paint.setTypeface(Art.fonts.getOrDefault(q.font, Art.normal));
@@ -676,8 +673,9 @@ public class Editor extends Activity {
         float dx = event.getX() - ax, dy = event.getY() - ay;
         if (!dragging && Math.hypot(dx, dy) < d(4)) return true;
         manipulating = dragging = true;
-        float nx = snap(x + dx / v.getWidth(), v.getWidth()),
-            ny = snap(y + dy / v.getHeight(), v.getHeight());
+        float[] delta = q.dragDelta(t, dx, dy, v.getWidth(), v.getHeight());
+        float nx = snap(x + delta[0] / v.getWidth(), v.getWidth()),
+            ny = snap(y + delta[1] / v.getHeight(), v.getHeight());
         if (key != null) {
           key[0] = nx;
           key[1] = ny;
@@ -1224,6 +1222,11 @@ public class Editor extends Activity {
       return;
     }
     Uri u = data.getData();
+    if (u == null) return;
+    if (req >= 2 && req <= 4 && !ready) {
+      toast("Open your draft again before adding media.");
+      return;
+    }
     if (req == 20 || req == 21) {
       archive.result(u, req == 20);
       return;
@@ -1251,11 +1254,29 @@ public class Editor extends Activity {
               m.release();
               return;
             }
+            SharedPreferences project = projects.store(id);
+            ArrayList<Cue> loaded;
+            TreeSet<Integer> savedBeats, savedCuts;
+            try {
+              loaded =
+                  restore
+                      ? decode(new JSONArray(project.getString("layers", "[]")))
+                      : new ArrayList<>();
+              savedBeats = parseMarkers(project.getString("beats", ""));
+              savedCuts = parseMarkers(project.getString("cuts", ""));
+            } catch (Exception invalid) {
+              m.release();
+              toast("Draft could not be read. Use Recover previous edit in Projects.");
+              return;
+            }
             projects.activate(id);
             heading.setText(prefs.getString("name", "Kutlo"));
             timeline.zoom = 1;
             timeline.scrollYpx = 0;
-            markers();
+            beats.clear();
+            beats.addAll(savedBeats);
+            cuts.clear();
+            cuts.addAll(savedCuts);
             grade.load(prefs);
             if (player != null) player.release();
             player = m;
@@ -1279,7 +1300,14 @@ public class Editor extends Activity {
             future.clear();
             last = null;
             cues.clear();
-            if (restore) restore();
+            cues.addAll(loaded);
+            if (restore) {
+              int start = project.getInt("in", 0), finish = project.getInt("out", duration);
+              if (start >= 0 && finish <= duration && start < finish) {
+                pos = in = start;
+                out = finish;
+              }
+            }
             ready = true;
             restoreMedia(restore);
             stage.getChildAt(0).setVisibility(View.GONE);
@@ -1308,6 +1336,8 @@ public class Editor extends Activity {
             if (texture.isAvailable()) attach(texture.getSurfaceTexture());
             m.setOnCompletionListener(
                 a -> {
+                  if (a != player || !ready) return;
+                  tracks.sync(false, false);
                   icon(play, "Play", mint);
                   seek(in);
                 });
@@ -1335,10 +1365,11 @@ public class Editor extends Activity {
   }
 
   void attach(SurfaceTexture s) {
+    if (!ready || player == null || isDestroyed()) return;
     if (surface != null) surface.release();
     surface = new Surface(s);
     player.setSurface(surface);
-    seek(in);
+    seek(pos);
   }
 
   void pause() {
@@ -1698,7 +1729,7 @@ public class Editor extends Activity {
     editing = old;
     draft = new Cue(q.line, q.start, q.end);
     Cue temp = draft;
-    temp.animation = q.animation;
+    temp.animation = 0;
     temp.parent = q.parent;
     temp.highlights.addAll(q.highlights);
     temp.accent = q.accent;
@@ -1992,17 +2023,9 @@ public class Editor extends Activity {
 
   void snapToBeat() {
     int start = selected.start;
-    Integer before = beats.floor(start), after = beats.ceiling(start);
-    if (before == null && after == null) {
-      toast("Add a beat marker first.");
-      return;
-    }
-    int target =
-        before == null
-            ? after
-            : after == null ? before : start - before <= after - start ? before : after;
-    if ((long) target + selected.end - start > duration) {
-      toast("The caption would extend past the video.");
+    int target = TrackTime.nearestBeat(beats, start, selected.end - start, in, out);
+    if (target < 0) {
+      toast("Add a beat inside the trim with room for this caption.");
       return;
     }
     selected.moveTo(target);
@@ -2606,28 +2629,28 @@ public class Editor extends Activity {
     ArrayDeque<String> from = back ? past : future;
     if (!ready || from.isEmpty()) return;
     pause();
-    prefs.edit().putString("recovery", last).apply();
-    (back ? future : past).push(last);
-    String state = from.pop();
-    int index = cues.indexOf(selected);
+    // Decode the entire snapshot before changing the project or either stack.
     try {
+      String state = from.peek();
       JSONArray a = new JSONArray(state);
-      prefs
-          .edit()
-          .putInt("in", a.getInt(0))
-          .putInt("out", a.getInt(1))
-          .putString("layers", a.getString(2))
-          .putString("beats", a.getString(3))
-          .apply();
-      last = state;
-      markers();
+      ArrayList<Cue> loaded = decode(new JSONArray(a.getString(2)));
+      TreeSet<Integer> points = parseMarkers(a.getString(3));
+      int first = a.getInt(0), lastFrame = a.getInt(1);
+      int index = cues.indexOf(selected);
+      prefs.edit().putString("recovery", last).apply();
+      (back ? future : past).push(last);
+      last = from.pop();
+      in = first;
+      out = lastFrame;
+      beats.clear();
+      beats.addAll(points);
       cues.clear();
-      restore();
+      cues.addAll(loaded);
       tail = false;
       selected = index >= 0 && index < cues.size() ? cues.get(index) : null;
       update();
       save();
-    } catch (JSONException error) {
+    } catch (Exception error) {
       toast("Unable to load edit");
     }
   }
@@ -2853,18 +2876,6 @@ public class Editor extends Activity {
         .apply();
   }
 
-  void restore() {
-    try {
-      int a = prefs.getInt("in", 0), b = prefs.getInt("out", duration);
-      if (a >= 0 && b <= duration && a < b) {
-        in = a;
-        out = b;
-      }
-      cues.addAll(decode(new JSONArray(prefs.getString("layers", "[]"))));
-    } catch (Exception ignored) {
-    }
-  }
-
   ArrayList<Cue> decode(JSONArray arr) throws Exception {
     ArrayList<Cue> cues = new ArrayList<>();
     for (int i = 0; i < arr.length(); i++) {
@@ -2953,7 +2964,16 @@ public class Editor extends Activity {
     box.addView(note);
     new ToolPanel(this)
         .setTitle("Export video")
-        .setSingleChoiceItems(options, 0, (a, i) -> choice[0] = i)
+        .setSingleChoiceItems(
+            options,
+            0,
+            (a, i) -> {
+              choice[0] = i;
+              if (!overlayPresent) {
+                if (i == 3) legacy.setChecked(false);
+                legacy.setEnabled(i != 3);
+              }
+            })
         .setView(box)
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Save MP4", (a, b) -> render(choice[0], legacy.isChecked()))
@@ -3056,7 +3076,7 @@ public class Editor extends Activity {
                                 }),
                         audio,
                         compatibility);
-              } catch (Exception ex) {
+              } catch (Exception | OutOfMemoryError ex) {
                 android.util.Log.e("Kutlo", "Export", ex);
                 error =
                     ex.getClass().getSimpleName()

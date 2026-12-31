@@ -148,7 +148,9 @@ final class Archive {
             new BufferedOutputStream(e.getContentResolver().openOutputStream(dest, "wt")))) {
       zip.setLevel(1);
       zip.putNextEntry(new ZipEntry("edit.json"));
-      zip.write(doc.toString().getBytes("UTF-8"));
+      byte[] manifest = doc.toString().getBytes("UTF-8");
+      if (manifest.length > 8 * 1024 * 1024) throw new IOException();
+      zip.write(manifest);
       zip.closeEntry();
       for (String k : MEDIA) {
         String value = p.getString(k, null);
@@ -169,12 +171,16 @@ final class Archive {
     boolean ok = false;
     try (ZipInputStream zip =
         new ZipInputStream(new BufferedInputStream(e.getContentResolver().openInputStream(src)))) {
-      if (!zip.getNextEntry().getName().equals("edit.json")) throw new IOException();
+      ZipEntry meta = zip.getNextEntry();
+      if (meta == null || !meta.getName().equals("edit.json")) throw new IOException();
       ByteArrayOutputStream data = new ByteArrayOutputStream();
       copy(zip, data, 8 * 1024 * 1024);
       JSONObject doc = new JSONObject(data.toString("UTF-8"));
       if (doc.getInt("kutlo") != 1) throw new IOException();
-      prefs.putString("layers", layers(doc.getJSONArray("layers").toString()).toString());
+      JSONArray checked = layers(doc.getJSONArray("layers").toString());
+      // Font paths were removed above, so validation never opens an external resource.
+      e.decode(checked);
+      prefs.putString("layers", checked.toString());
       for (String key : VALUES)
         if (doc.has(key)) {
           int value = doc.getInt(key);
@@ -207,12 +213,28 @@ final class Archive {
       ZipEntry entry;
       while ((entry = zip.getNextEntry()) != null) {
         String key = entry.getName().replaceFirst("[.]media$", "");
-        if (!missing.remove(key)) throw new IOException();
+        if (!entry.getName().equals(key + ".media") || !missing.remove(key))
+          throw new IOException();
         File file =
             new File(e.getFilesDir(), id + "-" + key + ("music".equals(key) ? ".m4a" : ".mp4"));
         files.add(file);
         try (OutputStream out = new FileOutputStream(file)) {
           copy(zip, out, Math.min(8L << 30, file.getParentFile().getUsableSpace() - (128L << 20)));
+        }
+        if (file.length() == 0) throw new IOException();
+        android.media.MediaExtractor media = new android.media.MediaExtractor();
+        try {
+          media.setDataSource(file.getPath());
+          boolean found = false;
+          for (int track = 0; track < media.getTrackCount(); track++) {
+            String mime = media.getTrackFormat(track).getString("mime");
+            if ("music".equals(key)
+                ? "audio/mp4a-latm".equals(mime)
+                : mime != null && mime.startsWith("video/")) found = true;
+          }
+          if (!found) throw new IOException();
+        } finally {
+          media.release();
         }
         prefs.putString(key, Uri.fromFile(file).toString());
       }

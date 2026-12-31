@@ -164,23 +164,37 @@ class Cue {
   }
 
   float[] pose(int t) {
-    return pose(t, 0);
+    return pose(t, 1, 1);
   }
 
-  float[] pose(int t, int depth) {
+  float[] pose(int t, float width, float height) {
+    return pose(t, 0, Math.max(1, width) / Math.max(1, height));
+  }
+
+  private float[] pose(int t, int depth, float aspect) {
     float[] value = local(t);
     if (parent != null && depth < 16) {
-      float[] p = parent.pose(t, depth + 1);
+      float[] p = parent.pose(t, depth + 1, aspect);
       double angle = Math.toRadians(p[3]),
-          dx = (value[0] - parent.x) * p[2] / 100,
+          dx = (value[0] - parent.x) * p[2] / 100 * aspect,
           dy = (value[1] - parent.y) * p[2] / 100;
-      value[0] = p[0] + (float) (Math.cos(angle) * dx - Math.sin(angle) * dy);
+      value[0] = p[0] + (float) (Math.cos(angle) * dx - Math.sin(angle) * dy) / aspect;
       value[1] = p[1] + (float) (Math.sin(angle) * dx + Math.cos(angle) * dy);
       value[2] *= p[2] / 100;
       value[3] += p[3];
       value[4] *= p[4] / 100;
     }
     return value;
+  }
+
+  float[] dragDelta(int t, float dx, float dy, float width, float height) {
+    if (parent == null) return new float[] {dx, dy};
+    float[] p = parent.pose(t, width, height);
+    double angle = Math.toRadians(-p[3]), scale = Math.max(.001, p[2] / 100d);
+    return new float[] {
+      (float) ((Math.cos(angle) * dx - Math.sin(angle) * dy) / scale),
+      (float) ((Math.sin(angle) * dx + Math.cos(angle) * dy) / scale)
+    };
   }
 
   float[] local(int t) {

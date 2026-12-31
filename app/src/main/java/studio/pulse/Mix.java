@@ -117,16 +117,17 @@ final class Mix {
     void add(Editor e, int[] sum, long first, int count, int gain) throws Exception {
       if (gain == 0 || done) return;
       for (int i = 0; i < count; i++) {
-        long us = (first + i) * 1000000L / RATE;
-        if (us < 0) continue;
+        long frame = first + i;
+        if (frame < 0) continue;
         if (data == null) next(e);
-        while (!done && us >= origin) {
-          int sample = (int) ((us - origin) * rate / 1000000);
+        while (!done) {
+          long sample = TrackTime.pcmIndex(frame, origin, rate);
+          if (sample < 0) break;
           if (sample >= info.size / (channels * 2)) {
             next(e);
             continue;
           }
-          int offset = info.offset + sample * channels * 2;
+          int offset = info.offset + (int) sample * channels * 2;
           sum[2 * i] += gain * data.getShort(offset);
           sum[2 * i + 1] += gain * data.getShort(offset + (channels == 1 ? 0 : 2));
           break;
