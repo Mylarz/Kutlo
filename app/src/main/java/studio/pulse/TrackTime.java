@@ -1,6 +1,23 @@
 package studio.pulse;
 
 final class TrackTime {
+  static int nearest(long[] times, long t) {
+    int i = java.util.Arrays.binarySearch(times, t);
+    if (i >= 0) return i;
+    i = -i - 1;
+    if (i == 0) return 0;
+    if (i == times.length) return i - 1;
+    return t - times[i - 1] <= times[i] - t ? i - 1 : i;
+  }
+
+  static int permille(long done, long total) {
+    return total <= 0 ? 0 : (int) Math.min(999, done * 1000L / total);
+  }
+
+  static long frameCount(long us, int fps) {
+    return (us * fps + 999999) / 1000000;
+  }
+
   static float fade(int t, int end, int begin) {
     int span = Math.min(350, (end - begin) / 2);
     if (span <= 0) return 1;

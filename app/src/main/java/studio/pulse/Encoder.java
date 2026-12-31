@@ -8,10 +8,9 @@ import android.os.*;
 import android.provider.MediaStore;
 import java.io.*;
 import java.nio.*;
-import java.util.function.IntConsumer;
 
 class Encoder {
-  static void fill(Image im, int[] pixels, int w, int h) {
+  static void fill(Image im, int[] pixels, int w, int h, byte[] line) {
     Image.Plane[] planes = im.getPlanes();
     for (int i = 0; i < 3; i++) {
       Image.Plane plane = planes[i];
@@ -19,6 +18,7 @@ class Encoder {
       int stride = plane.getRowStride(), step = plane.getPixelStride(), skip = i == 0 ? 1 : 2;
       for (int y = 0; y < h; y += skip) {
         int dst = data.position() + y / skip * stride;
+        int idx = 0;
         for (int x = 0; x < w; x += skip) {
           int c = pixels[y * w + x], r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
           int v =
@@ -27,14 +27,26 @@ class Encoder {
                   : i == 1
                       ? 128 + ((-38 * r - 74 * g + 112 * b + 128) >> 8)
                       : 128 + ((112 * r - 94 * g - 18 * b + 128) >> 8);
-          data.put(dst, (byte) v);
+          if (step == 1) line[idx++] = (byte) v;
+          else data.put(dst, (byte) v);
           dst += step;
+        }
+        if (step == 1) {
+          int original = data.position();
+          data.position(original + y / skip * stride);
+          data.put(line, 0, idx);
+          data.position(original);
         }
       }
     }
   }
 
-  static String write(Editor e, int preset, IntConsumer progress) throws Exception {
+  interface Progress {
+    void report(String phase, long done, long total);
+  }
+
+  static Uri write(Editor e, int preset, Progress progress, boolean[] hasAudio) throws Exception {
+    progress.report("Opening source video…", 0, 0);
     ContentResolver cr = e.getContentResolver();
     ContentValues cv = new ContentValues();
     cv.put("_display_name", "Kutlo-" + System.currentTimeMillis() + ".mp4");
@@ -69,6 +81,7 @@ class Encoder {
       fmt.setInteger("bitrate", preset == 0 ? 5000000 : preset == 1 ? 10000000 : 16000000);
       fmt.setInteger("frame-rate", fps);
       fmt.setInteger("i-frame-interval", 1);
+      progress.report("Starting H.264 encoder…", 0, 0);
       codec = MediaCodec.createEncoderByType("video/avc");
       codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
       codec.start();
@@ -94,86 +107,123 @@ class Encoder {
       Paint paint = new Paint(3);
       Rect rect = new Rect(0, 0, w, h);
       int[] pixels = new int[w * h];
+      byte[] line = new byte[w];
       boolean sent = false;
       long n = 0;
       int stalls = 0;
-      while (!e.cancel) {
-        if (++stalls > 1500) throw new IOException("Encoder stalled");
-        int id = sent ? -1 : codec.dequeueInputBuffer(5000);
-        if (id >= 0) {
-          stalls = 0;
-          long pts = n * 1000000 / fps, t = start + pts;
-          if (t >= end) {
-            codec.queueInputBuffer(id, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-            sent = true;
-          } else {
-            Bitmap b = src.getScaledFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST, w, h);
-            if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
-            c.drawBitmap(b, null, rect, paint);
-            b.recycle();
-            int ms = (int) (t / 1000);
-            if (video.uri != null && video.visible(ms)) {
-              Rect box = e.tracks.rect(w, h);
-              Bitmap extra =
-                  pip.getScaledFrameAtTime(
-                      TrackTime.source(ms - video.start, video.length, e.tracks.looks.speed)
-                          * 1000L,
-                      MediaMetadataRetriever.OPTION_CLOSEST,
-                      box.width(),
-                      box.height());
-              if (extra == null) throw new IOException("Overlay frame unavailable");
-              e.tracks.looks.draw(c, extra, box, ms);
-              extra.recycle();
+      long frameCount = TrackTime.frameCount(end - start, fps), lastUpdate = 0;
+      progress.report("Reading frame 1 of " + frameCount + "…", 0, 0);
+      Bitmap inverted = null;
+      try (Frames frames = new Frames(e, src, w, h)) {
+        while (!e.cancel) {
+          if (++stalls > 1500) throw new IOException("Encoder stalled");
+          int id = sent ? -1 : codec.dequeueInputBuffer(5000);
+          if (id >= 0) {
+            stalls = 0;
+            long pts = n * 1000000 / fps, t = start + pts;
+            if (t >= end) {
+              codec.queueInputBuffer(id, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+              sent = true;
+            } else {
+              Bitmap b = frames.get(t);
+              if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
+              c.drawBitmap(b, null, rect, paint);
+              frames.release(b);
+              int ms = (int) (t / 1000);
+              if (video.uri != null && video.visible(ms)) {
+                Rect box = e.tracks.rect(w, h);
+                Bitmap extra =
+                    pip.getScaledFrameAtTime(
+                        TrackTime.source(ms - video.start, video.length, e.tracks.looks.speed)
+                            * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
+                        box.width(),
+                        box.height());
+                if (extra == null) throw new IOException("Overlay frame unavailable");
+                e.tracks.looks.draw(c, extra, box, ms);
+                extra.recycle();
+              }
+              Bitmap source = null;
+              if (Art.inverted(e.cues, ms)) {
+                if (inverted == null) inverted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                new Canvas(inverted).drawBitmap(frame, 0, 0, null);
+                source = inverted;
+              }
+              Art.draw(c, e.cues, ms, source);
+              frame.getPixels(pixels, 0, w, 0, 0, w, h);
+              Image im = codec.getInputImage(id);
+              if (im == null) throw new IOException("Unsupported encoder");
+              fill(im, pixels, w, h, line);
+              codec.queueInputBuffer(id, 0, w * h * 3 / 2, pts, 0);
+              n++;
+              long now = SystemClock.elapsedRealtime();
+              if (n == 1 || n == frameCount || now - lastUpdate >= 120) {
+                progress.report("Rendering", n, frameCount);
+                lastUpdate = now;
+              }
             }
-            Bitmap source =
-                Art.inverted(e.cues, ms) ? frame.copy(Bitmap.Config.ARGB_8888, false) : null;
-            Art.draw(c, e.cues, ms, source);
-            if (source != null) source.recycle();
-            frame.getPixels(pixels, 0, w, 0, 0, w, h);
-            Image im = codec.getInputImage(id);
-            if (im == null) throw new IOException("Unsupported encoder");
-            fill(im, pixels, w, h);
-            codec.queueInputBuffer(id, 0, w * h * 3 / 2, pts, 0);
-            if (n++ % 5 == 0) progress.accept((int) (pts * 100 / (end - start)));
           }
-        }
-        int k = codec.dequeueOutputBuffer(info, 5000);
-        if (k == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-          vt = mux.addTrack(codec.getOutputFormat());
-          mux.start();
-        }
-        if (k >= 0) {
-          stalls = 0;
-          boolean last = (info.flags & 4) != 0;
-          if (info.size > 0 && (info.flags & 2) == 0)
-            mux.writeSampleData(vt, codec.getOutputBuffer(k), info);
-          codec.releaseOutputBuffer(k, false);
-          while (at >= 0
-              && audio.getSampleTime() >= 0
-              && audio.getSampleTime() + offset >= start
-              && audio.getSampleTime() + offset < end
-              && (last
-                  || TrackTime.outputUs(audio.getSampleTime(), offset, start)
-                      <= info.presentationTimeUs)) {
-            sound.clear();
-            int size = audio.readSampleData(sound, 0);
-            if (size < 0) break;
-            ai.set(0, size, TrackTime.outputUs(audio.getSampleTime(), offset, start), 1);
-            mux.writeSampleData(at, sound, ai);
-            audio.advance();
+          int k = codec.dequeueOutputBuffer(info, sent || id < 0 ? 5000 : 0);
+          if (k == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+            vt = mux.addTrack(codec.getOutputFormat());
+            mux.start();
           }
-          if (last) break;
+          if (k >= 0) {
+            stalls = 0;
+            boolean last = (info.flags & 4) != 0;
+            if (info.size > 0 && (info.flags & 2) == 0)
+              mux.writeSampleData(vt, codec.getOutputBuffer(k), info);
+            codec.releaseOutputBuffer(k, false);
+            while (at >= 0
+                && audio.getSampleTime() >= 0
+                && audio.getSampleTime() + offset >= start
+                && audio.getSampleTime() + offset < end
+                && (last
+                    || TrackTime.outputUs(audio.getSampleTime(), offset, start)
+                        <= info.presentationTimeUs)) {
+              sound.clear();
+              int size = audio.readSampleData(sound, 0);
+              if (size < 0) break;
+              ai.set(0, size, TrackTime.outputUs(audio.getSampleTime(), offset, start), 1);
+              mux.writeSampleData(at, sound, ai);
+              audio.advance();
+            }
+            if (last) break;
+          }
         }
       }
+      if (e.cancel) throw new IOException("Cancelled");
+      progress.report("Saving video…", 0, 0);
+      if (vt < 0 || n == 0) throw new IOException("No video frames encoded");
       if (e.cancel) throw new IOException("Cancelled");
       mux.stop();
       mux.release();
       mux = null;
+      progress.report("Checking saved MP4…", 0, 0);
+      MediaExtractor check = new MediaExtractor();
+      try {
+        check.setDataSource(fd.getFileDescriptor());
+        boolean found = false;
+        for (int track = 0; track < check.getTrackCount(); track++) {
+          MediaFormat f = check.getTrackFormat(track);
+          if ("video/avc".equals(f.getString("mime"))) {
+            check.selectTrack(track);
+            if (check.getSampleSize() > 0
+                && f.getLong("durationUs", end - start) >= end - start - 150000L) found = true;
+            break;
+          }
+        }
+        if (!found) throw new IOException("Incomplete video track");
+      } finally {
+        check.release();
+      }
+      if (e.cancel) throw new IOException("Cancelled");
       cv.clear();
       cv.put("is_pending", 0);
       if (cr.update(dest, cv, null, null) < 1) throw new IOException("Save failed");
       ok = true;
-      return "Saved in Movies/Kutlo" + (at < 0 ? " without audio" : "");
+      hasAudio[0] = at >= 0;
+      return dest;
     } finally {
       if (codec != null) codec.release();
       audio.release();

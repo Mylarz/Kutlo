@@ -95,11 +95,15 @@ public class Editor extends Activity {
         });
     LinearLayout top = row();
     root.addView(top, -1, d(52));
-    TextView title = button(top, "‹  Kutlo", projects::showHome);
+    TextView title = heading = button(top, "‹  Kutlo", projects::showHome);
+    title.setSingleLine();
+    title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    title.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
     title.setContentDescription("Back to projects");
     title.setLetterSpacing(.02f);
     title.setTextColor(mint);
-    flex(top, new View(this));
+
     undo = button(top, "↶", () -> history(true));
     redo = button(top, "↷", () -> history(false));
     undo.setContentDescription("Undo");
@@ -109,7 +113,7 @@ public class Editor extends Activity {
       v.setPadding(0, 0, 0, 0);
       v.setAlpha(.35f);
     }
-    button(top, "+", this::pick).setContentDescription("New project");
+
     accent(button(top, "Export", this::export));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -161,72 +165,61 @@ public class Editor extends Activity {
         });
     stage.addOnLayoutChangeListener((v, a, b1, c, f, g, h, i, j) -> fit());
     LinearLayout bar = row();
-    root.addView(bar, -1, d(50));
+    root.addView(bar, -1, d(48));
+    TextView back =
+        button(
+            bar,
+            "◀",
+            () -> {
+              pause();
+              seek(pos - 33);
+            });
+    back.setContentDescription("Back 33 milliseconds");
     play = button(bar, "Play", this::toggle);
     play.setTextColor(mint);
-    clock = button(bar, "00:00.0", () -> seek(in));
+    TextView forward =
+        button(
+            bar,
+            "▶",
+            () -> {
+              pause();
+              seek(pos + 33);
+            });
+    forward.setContentDescription("Forward 33 milliseconds");
+    clock =
+        button(
+            bar,
+            "00:00.0",
+            () -> {
+              pause();
+              seek(in);
+            });
     clock.setTypeface(Typeface.MONOSPACE);
-    clock.setTextSize(12);
-    clock.setPadding(d(3), 0, d(3), 0);
+    clock.setPadding(0, 0, 0, 0);
     clock.setSingleLine();
     clock.setAutoSizeTextTypeUniformWithConfiguration(
-        9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     clock.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
     button(bar, "Beat", this::beat).setTextColor(0xffffb58e);
-    button(bar, "+ Text", () -> edit(null)).setTextColor(mint);
     timeline = new Timeline();
-    root.addView(timeline, -1, d(126));
+    root.addView(
+        timeline, -1, d(getResources().getConfiguration().screenHeightDp < 670 ? 132 : 182));
     LinearLayout info = row();
-    root.addView(info, -1, d(46));
+    root.addView(info, -1, d(48));
     label = button(info, "Video", this::layers);
     label.setSingleLine();
     label.setEllipsize(android.text.TextUtils.TruncateAt.END);
     label.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+    label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     button(info, "Layers", this::layers);
-    button(
-        info,
-        "Edit",
-        () -> {
-          if (selected != null) edit(selected);
-          else edit(null);
-        });
-    HorizontalScrollView scroll = new HorizontalScrollView(this);
-    root.addView(scroll, -1, d(50));
-    LinearLayout tools = row();
-    scroll.addView(tools);
-    tools.setBackgroundColor(panel);
-    button(tools, "◆ Key", this::keys).setTextColor(mint);
-    button(tools, "Audio", () -> media(false));
-    button(tools, "Overlay", () -> media(true));
-    button(tools, "Effects", this::effects);
-    button(tools, "Tap sync", this::sync);
-    button(tools, "‹ Mark", () -> jump(false));
-    button(tools, "Mark ›", () -> jump(true));
-    button(tools, "Set in", () -> mark(true));
-    button(tools, "Set out", () -> mark(false));
-    button(tools, "Start ◆", () -> anchor(false));
-    button(tools, "End ◆", () -> anchor(true));
-    button(tools, "Duplicate", this::duplicate);
-    button(
-        tools,
-        "Reset trim",
-        () -> {
-          in = 0;
-          out = duration;
-          update();
-          save();
-        });
-    button(
-        tools,
-        "Delete text",
-        () -> {
-          if (selected != null) {
-            cues.remove(selected);
-            selected = null;
-            update();
-            save();
-          }
-        });
+    TextView add = button(info, "+", this::addLayer);
+    add.setContentDescription("Add layer");
+    add.setTextSize(25);
+    accent(add);
+    dock = row();
+    root.addView(dock, -1, d(57));
+    dock.setBackgroundColor(panel);
+    rebuildDock();
     projects.showHome();
   }
 
@@ -708,6 +701,9 @@ public class Editor extends Activity {
               return;
             }
             projects.activate(id);
+            heading.setText("‹   " + prefs.getString("name", "Kutlo"));
+            timeline.zoom = 1;
+            timeline.scrollYpx = 0;
             markers();
             if (player != null) player.release();
             player = m;
@@ -842,7 +838,11 @@ public class Editor extends Activity {
   }
 
   void update() {
-    clock.setText(time(pos) + " / " + time(duration));
+    clock.setText(time(pos) + String.format(Locale.US, "%02d", pos % 100));
+    if (dockFor != selected) {
+      rebuildDock();
+      timeline.focus();
+    }
     label.setText(
         selected == null
             ? "Video  ·  " + time(out - in)
@@ -984,140 +984,346 @@ public class Editor extends Activity {
         .show();
   }
 
+  TextView heading;
+  LinearLayout dock;
+  Cue dockFor;
+
+  void addLayer() {
+    pause();
+    new AlertDialog.Builder(this)
+        .setTitle("Add layer")
+        .setItems(
+            new String[] {"Text", "Video overlay", "Soundtrack"},
+            (d, i) -> {
+              if (i == 0) edit(null);
+              else choose(i == 1 ? 3 : 2);
+            })
+        .show();
+  }
+
+  void tool(String title, Runnable run) {
+    TextView v = button(dock, title, run);
+    v.setPadding(0, 0, 0, 0);
+    v.setSingleLine();
+    v.setAutoSizeTextTypeUniformWithConfiguration(
+        10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    v.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+    if (title.equals("Tap sync") || title.equals("Text")) v.setTextColor(mint);
+  }
+
+  void rebuildDock() {
+    dock.removeAllViews();
+    dockFor = selected;
+    if (selected == null) {
+      tool("Text", () -> edit(null));
+      tool("Audio", () -> media(false));
+      tool("Overlay", () -> media(true));
+      tool("Trim", this::more);
+    } else {
+      tool("Edit", () -> edit(selected));
+      tool("Tap sync", this::sync);
+      tool("Key", this::keys);
+      tool("Effects", this::effects);
+      tool("More", this::more);
+    }
+  }
+
+  void more() {
+    pause();
+    String[] options =
+        selected == null
+            ? new String[] {
+              "Set in here", "Set out here", "Previous marker", "Next marker", "Reset trim"
+            }
+            : new String[] {
+              "Set in here",
+              "Set out here",
+              "Previous marker",
+              "Next marker",
+              "Start position",
+              "End position",
+              "Duplicate caption",
+              "Delete caption"
+            };
+    new AlertDialog.Builder(this)
+        .setTitle(selected == null ? "Video" : "Caption")
+        .setItems(
+            options,
+            (a, i) -> {
+              if (i < 2) mark(i == 0);
+              else if (i < 4) jump(i == 3);
+              else if (selected == null) {
+                in = 0;
+                out = duration;
+                update();
+                save();
+              } else if (i < 6) anchor(i == 5);
+              else if (i == 6) duplicate();
+              else {
+                cues.remove(selected);
+                selected = null;
+                update();
+                save();
+              }
+            })
+        .show();
+  }
+
   class Timeline extends View {
-    Paint p = new Paint(1);
+    Paint p = new Paint(3);
+    int gutter = d(43), ruler = d(28), lane = d(37);
+    float zoom = 1, scrollYpx, downX, downY, originalY;
+    int original;
+    boolean vertical, moved, pinched;
+    ScaleGestureDetector pinch;
 
     Timeline() {
       super(Editor.this);
-      setContentDescription("Scrub video");
+      setContentDescription(
+          "Layer timeline. Drag to scrub, scroll vertically for layers, pinch to zoom.");
+      pinch =
+          new ScaleGestureDetector(
+              Editor.this,
+              new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                public boolean onScale(ScaleGestureDetector g) {
+                  zoom = Math.max(1, Math.min(400, zoom * g.getScaleFactor()));
+                  pinched = true;
+                  invalidate();
+                  return true;
+                }
+              });
     }
 
-    protected void onDraw(Canvas c) {
-      float unit = getWidth() / (float) Math.max(duration, 1);
-      c.drawColor(panel);
-      p.setTextSize(d(10));
-      for (int i = 0; i < 5; i++) {
-        p.setColor(0xffb1b5bc);
-        c.drawText(time((int) (duration * (i / 5f))), getWidth() * i / 5f + 3, d(14), p);
-      }
-      p.setColor(0xff17181a);
-      c.drawRoundRect(0, d(22), getWidth(), d(48), d(4), d(4), p);
-      c.drawRoundRect(0, d(54), getWidth(), d(79), d(4), d(4), p);
-      p.setColor(selected == null ? mint : 0xff8dbbb0);
-      c.drawRoundRect(in * unit, d(22), out * unit, d(48), d(4), d(4), p);
-      caption(c, "V1    " + time(out - in), in * unit, out * unit, 39);
-      if (cues.isEmpty()) {
-        p.setColor(0xffb1b5bc);
-        c.drawText("T     Add a caption with + Text", d(8), d(70), p);
-      }
-      for (Cue q : cues) {
-        p.setColor(q == selected ? 0xffd2c1f5 : 0xffaaa4bd);
-        c.drawRoundRect(q.start * unit, d(54), q.end * unit, d(79), d(4), d(4), p);
-        caption(c, q.line, q.start * unit, q.end * unit, 69);
-      }
-      if (selected != null) {
-        p.setColor(0xffd2c1f5);
-        c.drawRect(selected.start * unit, d(54), selected.end * unit, d(79), p);
-        caption(c, selected.line, selected.start * unit, selected.end * unit, 69);
-      }
-      p.setColor(0xff9bc6ef);
-      if (tracks.video.uri != null)
-        c.drawRoundRect(
-            unit * tracks.video.start,
-            d(84),
-            unit * (tracks.video.start + tracks.video.length),
-            d(98),
-            d(3),
-            d(3),
-            p);
-      p.setColor(mint);
-      p.setStrokeWidth(1);
-      if (tracks.video.uri != null)
-        caption(
-            c,
-            "V2   Overlay",
-            unit * tracks.video.start,
-            unit * (tracks.video.start + tracks.video.length),
-            95);
-      else {
-        p.setColor(0xffb1b5bc);
-        c.drawText("+    Video overlay", d(8), d(95), p);
-      }
-      p.setColor(mint);
-      if (tracks.peaks != null) {
-        float[] peaks = tracks.peaks;
-        for (int i = 0; i < peaks.length; i++) {
-          float x = getWidth() * i / (float) peaks.length, amp = d(11) * peaks[i];
-          c.drawLine(x, d(112) - amp, x, d(112) + amp, p);
-        }
-      }
-      if (selected != null && selected.timed()) {
-        p.setColor(bg);
-        for (int t : selected.taps) c.drawCircle(t * unit, d(75), d(2), p);
-      }
-      p.setColor(bg);
-      for (int t : cuts) c.drawRect(t * unit - d(1), d(22), t * unit + d(1), d(48), p);
-      if (selected != null)
-        for (int t : selected.keys.keySet()) {
-          c.save();
-          c.rotate(45, t * unit, d(59));
-          c.drawRect(t * unit - d(3), d(56), t * unit + d(3), d(62), p);
-          c.restore();
-        }
-      p.setColor(0xffffb58e);
-      for (int t : beats) {
-        c.drawRect(t * unit - 1, d(85), t * unit + 1, d(123), p);
-        c.drawCircle(t * unit, d(85), d(3), p);
-      }
-      p.setColor(-1);
-      c.drawRect(pos * unit - d(1), 0, pos * unit + d(1), getHeight(), p);
-      c.drawCircle(pos * unit, d(4), d(4), p);
+    float center() {
+      return (getWidth() + gutter) * .5f;
     }
 
-    void caption(Canvas c, String name, float l, float r, int y) {
-      if (r - l < d(12)) return;
-      c.save();
-      c.clipRect(l, 0, r - d(3), getHeight());
-      p.setColor(bg);
+    float unit() {
+      return Math.max(1, getWidth() - gutter) * zoom / Math.max(1, Math.min(10000, duration));
+    }
+
+    float x(int t) {
+      return center() + (t - pos) * unit();
+    }
+
+    int at(float pixel) {
+      return Math.max(0, Math.min(duration - 1, pos + Math.round((pixel - center()) / unit())));
+    }
+
+    int count() {
+      return cues.size() + 2 + (tracks.video.uri == null ? 0 : 1);
+    }
+
+    float limit() {
+      return Math.max(0, count() * lane + ruler - getHeight());
+    }
+
+    void focus() {
+      int i =
+          selected == null
+              ? cues.size() + (tracks.video.uri != null ? 1 : 0)
+              : cues.size() - 1 - cues.indexOf(selected);
+      scrollYpx =
+          Math.max(
+              0,
+              Math.min(
+                  limit(),
+                  Math.max((i + 1) * lane + ruler - getHeight(), Math.min(scrollYpx, i * lane))));
+    }
+
+    void strip(
+        Canvas c,
+        int row,
+        String tag,
+        String title,
+        int start,
+        int end,
+        int color,
+        boolean chosen) {
+      float y = ruler + row * lane - scrollYpx, l = x(start), r = x(end);
+      if (y > getHeight() || y + lane < ruler) return;
+      p.setTextAlign(Paint.Align.CENTER);
+      p.setTextSize(d(11));
       p.setTypeface(Typeface.DEFAULT_BOLD);
-      c.drawText(name.replace('\n', ' '), l + d(6), d(y), p);
-      p.setTypeface(Typeface.DEFAULT);
+      p.setColor(chosen ? mint : 0xffb7bbc1);
+      c.drawText(tag, gutter * .5f, y + d(23), p);
+      p.setColor(0xff242629);
+      c.drawRect(gutter, y + d(2), getWidth(), y + lane - d(2), p);
+      c.save();
+      c.clipRect(gutter, y, getWidth(), y + lane);
+      p.setColor(color);
+      c.drawRoundRect(l, y + d(3), r, y + lane - d(3), d(5), d(5), p);
+      if (chosen) {
+        p.setColor(-1);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(d(1.5f));
+        c.drawRoundRect(l, y + d(3), r, y + lane - d(3), d(5), d(5), p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(bg);
+        for (float edge : new float[] {l + d(4), r - d(6)})
+          c.drawRect(edge, y + d(11), edge + d(2), y + d(26), p);
+      }
+      c.clipRect(l, y, r, y + lane);
+      p.setColor(bg);
+      p.setTextAlign(Paint.Align.LEFT);
+      p.setTextSize(d(12));
+      c.drawText(title.replace('\n', ' '), Math.max(gutter + d(7), l + d(10)), y + d(23), p);
       c.restore();
     }
 
-    float downX, downY;
+    protected void onDraw(Canvas c) {
+      c.drawColor(0xff191b1d);
+      scrollYpx = Math.min(scrollYpx, limit());
+      float u = unit();
+      int step = 50;
+      while (step * u < d(72) && step < 100000000) step *= 2;
+      p.setTypeface(Typeface.MONOSPACE);
+      p.setTextSize(d(10));
+      p.setTextAlign(Paint.Align.CENTER);
+      c.save();
+      c.clipRect(gutter, 0, getWidth(), getHeight());
+      for (long t = (at(gutter) / step) * (long) step;
+          t <= duration && t <= Integer.MAX_VALUE && x((int) t) < getWidth() + d(55);
+          t += step) {
+        float px = x((int) t);
+        p.setColor(0xffb1b5bc);
+        c.drawText(
+            step >= 100 ? time((int) t) : String.format(Locale.US, "%.2f", t / 1000f),
+            px,
+            d(13),
+            p);
+        for (int k = 0; k < 4; k++)
+          c.drawRect(
+              px + k * step * u / 4, d(k == 0 ? 18 : 22), px + k * step * u / 4 + d(1), ruler, p);
+      }
+      c.restore();
+      p.setColor(mint);
+      c.drawText(
+          zoom == 1 ? "1×" : String.format(Locale.US, "%.1f×", zoom), gutter * .5f, d(17), p);
+      c.save();
+      c.clipRect(0, ruler, getWidth(), getHeight());
+      int row = 0;
+      for (int i = cues.size() - 1; i >= 0; i--) {
+        Cue q = cues.get(i);
+        strip(
+            c,
+            row,
+            "T" + (i + 1),
+            q.line,
+            q.start,
+            q.end,
+            q == selected ? 0xffd2c1f5 : 0xffaaa4bd,
+            q == selected);
+        float y = ruler + row++ * lane - scrollYpx;
+        if (q == selected) {
+          c.save();
+          c.clipRect(gutter, ruler, getWidth(), getHeight());
+          p.setColor(bg);
+          for (int t : q.taps) c.drawCircle(x(t), y + d(29), d(2), p);
+          for (int t : q.keys.keySet()) {
+            c.save();
+            c.rotate(45, x(t), y + d(8));
+            c.drawRect(x(t) - d(3), y + d(5), x(t) + d(3), y + d(11), p);
+            c.restore();
+          }
+          c.restore();
+        }
+      }
+      if (tracks.video.uri != null)
+        strip(
+            c,
+            row++,
+            "V2",
+            "Overlay",
+            tracks.video.start,
+            tracks.video.start + tracks.video.length,
+            0xff9bc6ef,
+            false);
+      strip(
+          c,
+          row,
+          "V1",
+          "Video   " + time(out - in),
+          in,
+          out,
+          selected == null ? mint : 0xff8dbbb0,
+          selected == null);
+      float y = ruler + row++ * lane - scrollYpx;
+      p.setColor(bg);
+      for (int t : cuts)
+        if (x(t) > gutter) c.drawRect(x(t) - d(1), y + d(3), x(t) + d(1), y + lane - d(3), p);
+      strip(c, row, "A1", tracks.peaks == null ? "Audio" : "", 0, duration, 0xff374c48, false);
+      c.clipRect(gutter, ruler, getWidth(), getHeight());
+      if (tracks.peaks != null) {
+        float[] peaks = tracks.peaks;
+        float mid = y + 1.5f * lane;
+        p.setColor(mint);
+        p.setStrokeWidth(Math.max(1, Math.min(d(3), u * duration / peaks.length)));
+        for (int j = 0; j < peaks.length; j++) {
+          float px = x((int) ((long) j * duration / peaks.length)),
+              amp = Math.max(1, d(14) * peaks[j]);
+          c.drawLine(px, mid - amp, px, mid + amp, p);
+        }
+      }
+      p.setColor(0xffffb58e);
+      for (int t : beats) {
+        c.drawRect(x(t) - 1, ruler, x(t) + 1, getHeight(), p);
+        c.drawCircle(x(t), ruler + d(3), d(3), p);
+      }
+      c.restore();
+      p.setColor(-1);
+      c.drawRect(center() - d(1), d(19), center() + d(1), getHeight(), p);
+      c.drawRoundRect(center() - d(5), d(17), center() + d(5), d(25), d(3), d(3), p);
+    }
 
-    public boolean onTouchEvent(MotionEvent e) {
-      if (!busy && ready) {
+    public boolean onTouchEvent(MotionEvent event) {
+      if (busy || !ready) return true;
+      float px = event.getX(), py = event.getY();
+      int action = event.getActionMasked();
+      if (action == 0) {
         pause();
-        if (e.getAction() == 0) {
-          downX = e.getX();
-          downY = e.getY();
+        downX = px;
+        downY = py;
+        original = pos;
+        originalY = scrollYpx;
+        pinched = moved = vertical = false;
+      }
+      pinch.onTouchEvent(event);
+      if (event.getPointerCount() > 1) pinched = true;
+      if (pinched) return true;
+      float dx = px - downX, dy = py - downY;
+      if (action == 2) {
+        if (!moved && Math.hypot(dx, dy) > d(5)) {
+          moved = true;
+          vertical = Math.abs(dy) > Math.abs(dx) && limit() > 0;
         }
-        if (e.getAction() == 1
-            && Math.abs(e.getX() - downX) < d(5)
-            && Math.abs(e.getY() - downY) < d(5)) {
-          int t = (int) (duration * (e.getX() / getWidth()));
-          if (downY >= d(22) && downY <= d(48)) {
-            selected = null;
-            tail = false;
-          }
-          if (downY >= d(54) && downY <= d(79)) {
-            for (int i = cues.size() - 1; i >= 0; i--) {
-              Cue q = cues.get(i);
-              if (t >= q.start && t < q.end) {
-                selected = q;
-                tail = false;
-                break;
-              }
-            }
-          }
-          if (downY >= d(84) && downY <= d(98)) {
-            media(true);
-            return true;
-          }
+        if (moved) {
+          if (vertical) {
+            scrollYpx = Math.max(0, Math.min(limit(), originalY - dy));
+            invalidate();
+          } else seek(original - Math.round(dx / unit()));
         }
-        seek((int) (duration * (e.getX() / getWidth())));
+      }
+      if (action == 1 && !moved) {
+        if (py < ruler) {
+          if (px < gutter) {
+            zoom = 1;
+            invalidate();
+          } else seek(at(px));
+          return true;
+        }
+        int row = (int) ((py - ruler + scrollYpx) / lane);
+        int target = px < gutter ? pos : at(px);
+        if (row < cues.size()) {
+          selected = cues.get(cues.size() - 1 - row);
+          tail = false;
+          seek(target >= selected.start && target < selected.end ? target : selected.start);
+        } else if (row == cues.size() && tracks.video.uri != null) media(true);
+        else if (row == count() - 2) {
+          selected = null;
+          tail = false;
+          seek(target);
+        } else if (row == count() - 1) media(false);
       }
       return true;
     }
@@ -1197,78 +1403,86 @@ public class Editor extends Activity {
 
   void sync() {
     if (selected == null) {
-      toast("Add or select a text layer first.");
+      toast("Select a text layer first.");
       return;
     }
     pause();
     Cue q = selected;
     if (q.end <= in || q.start >= out) {
-      toast("Move the layer inside the video trim.");
+      toast("Move the text into the trimmed video first.");
       return;
     }
-    String[] words = q.words();
-    int[] hits = new int[words.length];
-    int[] index = {0};
-    int begin = Math.max(in, q.start - 1200), finish = Math.min(out, q.end);
+    int begin = Math.max(in, q.start - 1200);
+    Cue.Take take = q.record(begin, out);
+    Dialog dialog = new Dialog(this);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(1);
-    box.setPadding(d(16), d(12), d(16), d(12));
-    Dialog dialog = new Dialog(this);
+    box.setPadding(d(14), d(12), d(14), d(12));
+    box.setBackgroundColor(panel);
     dialog.setContentView(box);
     Window window = dialog.getWindow();
     window.setGravity(Gravity.BOTTOM);
     window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-    window.setLayout(-1, -2);
-    TextView info = button(box, "Tap each word as you hear it", () -> {});
+    TextView info = button(box, "", () -> {});
     info.setTextSize(13);
+    info.setLayoutParams(new LinearLayout.LayoutParams(-1, d(40)));
     TextView tap = button(box, "Start playback", () -> {});
     accent(tap);
     tap.setLayoutParams(new LinearLayout.LayoutParams(-1, d(64)));
     tap.setSingleLine();
-    tap.setTextSize(19);
+    tap.setTextSize(20);
     LinearLayout row = row();
     box.addView(row);
+    boolean[] running = {false}, replay = {false};
+    Runnable reset =
+        () -> {
+          running[0] = false;
+          pause();
+          take.reset();
+          seek(begin);
+          tap.setText("Start playback");
+          info.setText("Tap each word as you hear it");
+        };
     button(row, "Cancel", dialog::dismiss);
+    button(row, "Retry", reset);
     button(
         row,
         "Auto timing",
         () -> {
+          q.take = null;
           q.taps = new int[0];
           q.style = 1;
-          dialog.dismiss();
           save();
-        });
-    Runnable reset =
-        () -> {
-          pause();
-          seek(begin);
-          index[0] = 0;
-          tap.setText("Start playback");
-          info.setText("Tap each word as you hear it");
-        };
-    boolean[] running = {false};
-    button(
-        row,
-        "Retry",
-        () -> {
-          running[0] = false;
-          reset.run();
+          replay[0] = true;
+          dialog.dismiss();
         });
     Runnable refresh =
         () -> {
-          tap.setText(words[index[0]]);
+          tap.setText(take.words[take.size]);
           info.setText(
-              (index[0] + 1)
+              "Tap word  "
+                  + (take.size + 1)
                   + " / "
-                  + words.length
-                  + "    ·    "
-                  + time(q.start)
-                  + " – "
-                  + time(finish));
+                  + take.words.length
+                  + "     ·     "
+                  + time(pos));
+        };
+    Runnable watch =
+        new Runnable() {
+          public void run() {
+            if (!dialog.isShowing() || !running[0] || !ready) return;
+            if (!player.isPlaying()) {
+              reset.run();
+              info.setText("Playback ended. Start another take.");
+              return;
+            }
+            refresh.run();
+            tap.postDelayed(this, 100);
+          }
         };
     tap.setOnTouchListener(
         (v, event) -> {
-          if (event.getAction() == MotionEvent.ACTION_DOWN) v.performClick();
+          if (event.getActionMasked() == MotionEvent.ACTION_DOWN) v.performClick();
           return true;
         });
     tap.setOnClickListener(
@@ -1277,40 +1491,39 @@ public class Editor extends Activity {
             running[0] = true;
             refresh.run();
             toggle();
+            tap.removeCallbacks(watch);
+            tap.postDelayed(watch, 250);
             return;
           }
+          if (!player.isPlaying()) return;
           int t = player.getCurrentPosition();
-          if (!player.isPlaying() || t >= finish) {
-            running[0] = false;
-            reset.run();
-            info.setText("Layer ended. Retry or extend Set out.");
-            return;
-          }
-          if (t < q.start) {
-            info.setText("Wait for " + time(q.start));
-            return;
-          }
-          if (index[0] > 0 && t <= hits[index[0] - 1]) return;
-          hits[index[0]++] = t;
-          if (index[0] == words.length) {
-            q.taps = hits;
-            q.style = 1;
-            dialog.dismiss();
+          if (!take.hit(t)) return;
+          pos = t;
+          update();
+          if (take.complete()) {
+            pause();
+            take.commit();
             save();
-            toast("Word timing saved");
-            return;
-          }
-          refresh.run();
+            replay[0] = true;
+            dialog.dismiss();
+          } else refresh.run();
         });
     dialog.setOnDismissListener(
         a -> {
+          tap.removeCallbacks(watch);
+          q.take = null;
           if (ready && !isDestroyed()) {
             pause();
-            seek(q.start);
+            seek(replay[0] ? Math.max(in, q.start - 350) : Math.max(in, q.start));
+            if (replay[0]) {
+              toast("Timing saved. Playing preview.");
+              toggle();
+            }
           }
         });
     reset.run();
     dialog.show();
+    window.setLayout(-1, -2);
   }
 
   void save() {
@@ -1444,35 +1657,122 @@ public class Editor extends Activity {
     busy = true;
     cancel = false;
     root.setKeepScreenOn(true);
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(1);
+    body.setPadding(d(24), d(14), d(24), d(8));
+    TextView status = new TextView(this);
+    status.setText("Opening project…");
+    status.setTextSize(15);
+    body.addView(status);
+    ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    progress.setMax(1000);
+    progress.setIndeterminate(true);
+    body.addView(progress, -1, d(32));
+    TextView elapsed = new TextView(this);
+    body.addView(elapsed);
     AlertDialog dialog =
         new AlertDialog.Builder(this)
-            .setTitle("Exporting")
-            .setMessage("Preparing…")
+            .setTitle("Exporting MP4")
+            .setView(body)
             .setCancelable(false)
-            .setNegativeButton("Stop", (a, b) -> cancel = true)
+            .setNegativeButton("Stop", null)
             .show();
+    long began = SystemClock.elapsedRealtime();
+    Runnable timer =
+        new Runnable() {
+          public void run() {
+            if (!dialog.isShowing()) return;
+            long s = (SystemClock.elapsedRealtime() - began) / 1000;
+            elapsed.setText(String.format(Locale.US, "Elapsed  %02d:%02d", s / 60, s % 60));
+            elapsed.postDelayed(this, 500);
+          }
+        };
+    timer.run();
+    dialog
+        .getButton(-2)
+        .setOnClickListener(
+            v -> {
+              cancel = true;
+              v.setEnabled(false);
+              status.setText("Stopping…");
+            });
     new Thread(
             () -> {
-              String result;
+              Uri file = null;
+              String error = null;
+              boolean[] audio = {false};
               try {
-                result =
+                file =
                     Encoder.write(
-                        this, preset, n -> runOnUiThread(() -> dialog.setMessage(n + "%")));
-              } catch (Exception e) {
-                android.util.Log.e("Kutlo", "Render", e);
-                result = cancel ? "Export cancelled" : "Export failed. " + e.getMessage();
+                        this,
+                        preset,
+                        (phase, done, total) ->
+                            runOnUiThread(
+                                () -> {
+                                  if (!dialog.isShowing() || cancel) return;
+                                  if (total == 0) {
+                                    progress.setIndeterminate(true);
+                                    status.setText(phase);
+                                  } else {
+                                    progress.setIndeterminate(false);
+                                    int n = TrackTime.permille(done, total);
+                                    progress.setProgress(n);
+                                    String label =
+                                        n == 0
+                                            ? "<0.1%"
+                                            : String.format(Locale.US, "%.1f%%", n / 10f);
+                                    status.setText(
+                                        "Frame " + done + " of " + total + "   ·   " + label);
+                                  }
+                                  if (phase.equals("Saving video…"))
+                                    dialog.getButton(-2).setEnabled(false);
+                                }),
+                        audio);
+              } catch (Exception ex) {
+                android.util.Log.e("Kutlo", "Export", ex);
+                error =
+                    ex.getClass().getSimpleName()
+                        + (ex.getMessage() == null ? "" : " · " + ex.getMessage());
               }
-              String message = result;
+              final Uri saved = file;
+              final String reason = error;
               runOnUiThread(
                   () -> {
                     busy = false;
                     root.setKeepScreenOn(false);
-                    if (!isDestroyed()) {
-                      dialog.dismiss();
-                      toast(message);
-                    }
+                    elapsed.removeCallbacks(timer);
+                    if (isDestroyed()) return;
+                    dialog.dismiss();
+                    if (saved != null) {
+                      new AlertDialog.Builder(this)
+                          .setTitle("Export complete")
+                          .setMessage("Saved to Movies/Kutlo" + (audio[0] ? "" : " without audio"))
+                          .setPositiveButton(
+                              "Open video",
+                              (a, i) -> {
+                                try {
+                                  startActivity(
+                                      new Intent(Intent.ACTION_VIEW)
+                                          .setDataAndType(saved, "video/mp4")
+                                          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                                } catch (ActivityNotFoundException ex) {
+                                  toast("Open Movies/Kutlo in Files.");
+                                }
+                              })
+                          .setNegativeButton("Done", null)
+                          .show();
+                    } else if (cancel) toast("Export cancelled");
+                    else
+                      new AlertDialog.Builder(this)
+                          .setTitle("Export failed")
+                          .setMessage(
+                              reason + "\n\nCheck free space and access to the source files.")
+                          .setPositiveButton("Retry at 720p", (a, i) -> render(0))
+                          .setNegativeButton("Close", null)
+                          .show();
                   });
-            })
+            },
+            "Kutlo export")
         .start();
   }
 

@@ -54,7 +54,49 @@ class Cue {
     return motion ? 3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u : 0;
   }
 
+  Take take;
+
+  Take record(int begin, int limit) {
+    return take = new Take(begin, limit);
+  }
+
+  final class Take {
+    final String[] words = Cue.this.words();
+    final int[] hits = new int[words.length];
+    final int begin, limit;
+    int size;
+
+    Take(int begin, int limit) {
+      this.begin = begin;
+      this.limit = limit;
+    }
+
+    void reset() {
+      size = 0;
+    }
+
+    boolean complete() {
+      return size == hits.length;
+    }
+
+    boolean hit(int t) {
+      if (complete() || t < begin || t >= limit || size > 0 && t <= hits[size - 1]) return false;
+      hits[size++] = t;
+      return true;
+    }
+
+    void commit() {
+      if (!complete()) throw new IllegalStateException("Incomplete take");
+      start = Math.min(start, hits[0]);
+      end = Math.max(end, (int) Math.min((long) limit, hits[size - 1] + 550L));
+      style = 1;
+      taps = hits.clone();
+      take = null;
+    }
+  }
+
   String at(int t) {
+    if (take != null) return prefix(take.size);
     if (t < start || t >= end) return "";
     if (style != 1) return line;
     int count;
@@ -62,6 +104,10 @@ class Cue {
       count = 0;
       while (count < taps.length && taps[count] <= t) count++;
     } else count = 1 + (int) ((long) (t - start) * words().length / (end - start));
+    return prefix(count);
+  }
+
+  String prefix(int count) {
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+").matcher(line);
     int endIndex = 0;
     while (count-- > 0 && m.find()) endIndex = m.end();

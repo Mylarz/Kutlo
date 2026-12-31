@@ -11,7 +11,7 @@ class Art {
           new float[] {-1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0});
 
   static boolean inverted(List<Cue> cues, int t) {
-    for (Cue q : cues) if (q.invert && q.start <= t && t < q.end) return true;
+    for (Cue q : cues) if (q.invert && (q.take != null || q.start <= t && t < q.end)) return true;
     return false;
   }
 
