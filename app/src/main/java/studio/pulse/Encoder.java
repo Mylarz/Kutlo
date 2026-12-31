@@ -1,0 +1,90 @@
+package studio.pulse;
+import android.content.*;
+import android.graphics.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import java.nio.*;
+import java.util.function.IntConsumer;
+import java.io.*;
+
+class Encoder {
+ static void fill(Image im,int[] pixels,int w,int h){
+  Image.Plane[] planes=im.getPlanes();
+  for(int i=0;i<3;i++){
+   Image.Plane plane=planes[i];ByteBuffer data=plane.getBuffer();
+   int stride=plane.getRowStride(),step=plane.getPixelStride(),skip=i==0?1:2;
+   for(int y=0;y<h;y+=skip){
+    int dst=data.position()+y/skip*stride;
+    for(int x=0;x<w;x+=skip){
+     int c=pixels[y*w+x],r=c>>16&255,g=c>>8&255,b=c&255;
+     int v=i==0?16+((66*r+129*g+25*b+128)>>8):i==1?128+((-38*r-74*g+112*b+128)>>8):128+((112*r-94*g-18*b+128)>>8);
+     data.put(dst,(byte)v);dst+=step;
+    }
+   }
+  }
+ }
+ static String write(Editor e,IntConsumer progress)throws Exception{
+  ContentResolver cr=e.getContentResolver();ContentValues cv=new ContentValues();
+  cv.put("_display_name","Pulse-"+System.currentTimeMillis()+".mp4");cv.put("mime_type","video/mp4");cv.put("relative_path","Movies/Pulse");cv.put("is_pending",1);
+  Uri dest=cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);if(dest==null)throw new IOException("Storage unavailable");
+  boolean ok=false;MediaCodec codec=null;MediaMuxer mux=null;MediaExtractor audio=new MediaExtractor();
+  try(ParcelFileDescriptor fd=cr.openFileDescriptor(dest,"rw");MediaMetadataRetriever src=new MediaMetadataRetriever()){
+   src.setDataSource(e,e.uri);audio.setDataSource(e,e.uri,null);
+   float scale=Math.min(1,1280f/Math.max(e.vw,e.vh));int w=Math.max(16,Math.round(e.vw*scale/8)*8),h=Math.max(16,Math.round(e.vh*scale/8)*8);
+   MediaFormat fmt=MediaFormat.createVideoFormat("video/avc",w,h);
+   fmt.setInteger("color-format",MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+   fmt.setInteger("bitrate",5000000);fmt.setInteger("frame-rate",30);fmt.setInteger("i-frame-interval",1);
+   codec=MediaCodec.createEncoderByType("video/avc");codec.configure(fmt,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);codec.start();
+   mux=new MediaMuxer(fd.getFileDescriptor(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+   int at=-1,vt=-1;long start=e.in*1000L,end=e.out*1000L;
+   for(int i=0;i<audio.getTrackCount();i++){
+    MediaFormat f=audio.getTrackFormat(i);
+    if("audio/mp4a-latm".equals(f.getString("mime"))){
+     audio.selectTrack(i);audio.seekTo(start,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+     while(audio.getSampleTime()>=0&&audio.getSampleTime()<start)audio.advance();
+     if(audio.getSampleTime()>=0&&audio.getSampleTime()<end)at=mux.addTrack(f);break;
+    }
+   }
+   ByteBuffer sound=ByteBuffer.allocateDirect(262144);
+   MediaCodec.BufferInfo info=new MediaCodec.BufferInfo(),ai=new MediaCodec.BufferInfo();
+   Bitmap frame=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(frame);Paint paint=new Paint(3);Rect rect=new Rect(0,0,w,h);int[] pixels=new int[w*h];
+   boolean sent=false;long n=0;int stalls=0;
+   while(!e.cancel){
+    if(++stalls>1500)throw new IOException("Encoder stalled");
+    int id=sent?-1:codec.dequeueInputBuffer(5000);
+    if(id>=0){
+     stalls=0;long pts=n*1000000/30,t=start+pts;
+     if(t>=end){codec.queueInputBuffer(id,0,0,pts,MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true;}
+     else{
+      Bitmap b=src.getScaledFrameAtTime(t,MediaMetadataRetriever.OPTION_CLOSEST,w,h);
+      if(b==null)throw new IOException("Missing frame at "+t/1000+" ms");
+      c.drawBitmap(b,null,rect,paint);b.recycle();Art.draw(c,e.cues,(int)(t/1000));frame.getPixels(pixels,0,w,0,0,w,h);
+      Image im=codec.getInputImage(id);if(im==null)throw new IOException("Unsupported encoder");
+      fill(im,pixels,w,h);codec.queueInputBuffer(id,0,w*h*3/2,pts,0);
+      if(n++%5==0)progress.accept((int)(pts*100/(end-start)));
+     }
+    }
+    int k=codec.dequeueOutputBuffer(info,5000);
+    if(k==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){vt=mux.addTrack(codec.getOutputFormat());mux.start();}
+    if(k>=0){
+     stalls=0;boolean last=(info.flags&4)!=0;
+     if(info.size>0&&(info.flags&2)==0)mux.writeSampleData(vt,codec.getOutputBuffer(k),info);
+     codec.releaseOutputBuffer(k,false);
+     while(at>=0&&audio.getSampleTime()>=start&&audio.getSampleTime()<end&&(last||audio.getSampleTime()-start<=info.presentationTimeUs)){
+      sound.clear();int size=audio.readSampleData(sound,0);if(size<0)break;
+      ai.set(0,size,audio.getSampleTime()-start,1);mux.writeSampleData(at,sound,ai);audio.advance();
+     }
+     if(last)break;
+    }
+   }
+   if(e.cancel)throw new IOException("Cancelled");
+   mux.stop();mux.release();mux=null;cv.clear();cv.put("is_pending",0);if(cr.update(dest,cv,null,null)<1)throw new IOException("Save failed");ok=true;
+   return "Saved in Movies/Pulse"+(at<0?" without audio":"");
+  }finally{
+   if(codec!=null)codec.release();audio.release();if(mux!=null)try{mux.release();}catch(Exception ignored){}
+   if(!ok)cr.delete(dest,null,null);
+  }
+ }
+}

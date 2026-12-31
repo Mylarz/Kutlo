@@ -1,0 +1,166 @@
+package studio.pulse;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import org.json.*;
+
+public class Editor extends Activity {
+ static final int mint=0xff87f5cf,panel=0xff22242e,bg=0xff101117;
+ LinearLayout root; FrameLayout stage,frame; TextureView texture; View overlay; Timeline timeline;
+ TextView clock,play,label;MediaPlayer player; Surface surface;Uri uri;
+ int duration,pos,in,out,vw,vh;boolean ready,busy,tail;
+ ArrayList<Cue> cues=new ArrayList<>(); Cue selected;
+ SharedPreferences prefs;
+ int d(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(17);return r;}
+ TextView button(LinearLayout r,String s,Runnable action){
+  TextView v=new TextView(this);v.setText(s);v.setTextSize(14);v.setTypeface(Typeface.DEFAULT_BOLD);v.setTextColor(Color.WHITE);v.setGravity(17);v.setPadding(d(12),0,d(12),0);v.setMinWidth(d(48));
+  v.setBackgroundResource(android.R.drawable.list_selector_background);
+  v.setOnClickListener(a->{if(!busy)action.run();});r.addView(v,-2,d(48));return v;
+ }
+ void accent(TextView v){GradientDrawable g=new GradientDrawable();g.setColor(mint);g.setCornerRadius(d(14));v.setBackground(g);v.setTextColor(bg);}
+ void flex(LinearLayout r,View v){r.addView(v,new LinearLayout.LayoutParams(0,-1,1));}
+ void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+ public void onCreate(Bundle b){
+  super.onCreate(b);prefs=getSharedPreferences("project",0);
+  root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(bg);setContentView(root);
+  root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft()+d(6),i.getSystemWindowInsetTop()+d(6),i.getSystemWindowInsetRight()+d(6),i.getSystemWindowInsetBottom()+d(6));return i;});
+  LinearLayout top=row();root.addView(top,-1,d(52));TextView title=button(top,"PULSE",()->{});title.setLetterSpacing(.15f);title.setTextColor(mint);
+  flex(top,new View(this));button(top,"Open",this::pick);accent(button(top,"Export",this::export));
+  stage=new FrameLayout(this);root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));stage.setBackgroundColor(0xff08090c);
+  LinearLayout intro=new LinearLayout(this);intro.setOrientation(1);intro.setGravity(17);stage.addView(intro);
+  ImageView icon=new ImageView(this);icon.setImageResource(getResources().getIdentifier("icon","drawable",getPackageName()));intro.addView(icon,d(80),d(80));
+  button(intro,"Start a lyric edit",this::pick).setTextSize(22);
+  button(intro,"+   Choose a video",this::pick).setTextColor(mint);
+  frame=new FrameLayout(this);stage.addView(frame);frame.setVisibility(View.INVISIBLE);
+  texture=new TextureView(this);frame.addView(texture);
+  overlay=new View(this){protected void onDraw(Canvas c){Art.draw(c,cues,pos);}};overlay.setLayerType(View.LAYER_TYPE_SOFTWARE,null);frame.addView(overlay);
+  overlay.setOnTouchListener((v,e)->{
+   if(busy||selected==null)return false;
+   pause();float x=Math.max(0,Math.min(1,e.getX()/v.getWidth())),y=Math.max(0,Math.min(1,e.getY()/v.getHeight()));
+   if(tail){selected.x2=x;selected.y2=y;selected.motion=true;}
+   else{selected.x=x;selected.y=y;}
+   overlay.invalidate();if(e.getAction()==1)save();return true;
+  });
+  stage.addOnLayoutChangeListener((v,a,b1,c,f,g,h,i,j)->fit());
+  LinearLayout bar=row();root.addView(bar,-1,d(50));play=button(bar,"Play",this::toggle);play.setTextColor(mint);
+  clock=button(bar,"00:00.0",()->seek(in));clock.setTypeface(Typeface.MONOSPACE);clock.setTextSize(12); flex(bar,new View(this));
+  button(bar,"+ Text",()->edit(null)).setTextColor(mint);
+  timeline=new Timeline();root.addView(timeline,-1,d(88));
+  LinearLayout info=row();root.addView(info,-1,d(46));label=button(info,"Video",this::layers);label.setSingleLine();label.setEllipsize(android.text.TextUtils.TruncateAt.END);label.setLayoutParams(new LinearLayout.LayoutParams(0,-1,1));
+  button(info,"Layers",this::layers);button(info,"Edit",()->{if(selected!=null)edit(selected);else edit(null);});
+  HorizontalScrollView scroll=new HorizontalScrollView(this);root.addView(scroll,-1,d(50));LinearLayout tools=row();scroll.addView(tools);tools.setBackgroundColor(panel);
+  button(tools,"Set in",()->mark(true));button(tools,"Set out",()->mark(false));button(tools,"Start ◆",()->anchor(false));button(tools,"End ◆",()->anchor(true));
+  button(tools,"Reset trim",()->{in=0;out=duration;update();save();});
+  button(tools,"Delete text",()->{if(selected!=null){cues.remove(selected);selected=null;update();save();}});
+  root.post(()->{String s=prefs.getString("uri",null);if(s!=null)open(Uri.parse(s),true);});
+ }
+ void fit(){if(!ready||stage.getWidth()==0)return;float scale=Math.min(stage.getWidth()/(float)vw,stage.getHeight()/(float)vh);frame.setLayoutParams(new FrameLayout.LayoutParams(Math.round(vw*scale),Math.round(vh*scale),17));}
+ void pick(){pause();startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"),1);}
+ protected void onActivityResult(int req,int result,Intent data){
+  super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null)return;Uri u=data.getData();
+  try{getContentResolver().takePersistableUriPermission(u,1);}catch(Exception ignored){}
+  if(ready)new AlertDialog.Builder(this).setMessage("Replace this draft with a new edit?").setPositiveButton("Replace",(a,b)->open(u,false)).setNegativeButton("Cancel",null).show();else open(u,false);
+ }
+ void open(Uri u,boolean restore){
+  MediaPlayer next=new MediaPlayer();
+  try{
+   next.setDataSource(this,u);next.setOnPreparedListener(m->{
+    if(isDestroyed()||m.getDuration()<1){m.release();return;}
+    if(player!=null)player.release();player=m;uri=u;duration=out=m.getDuration();in=pos=0;
+    vw=Math.max(1,m.getVideoWidth());vh=Math.max(1,m.getVideoHeight());
+    try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
+     r.setDataSource(this,u);int rot=Integer.parseInt(r.extractMetadata(24));int w=Integer.parseInt(r.extractMetadata(18)),h=Integer.parseInt(r.extractMetadata(19));vw=rot%180==0?w:h;vh=rot%180==0?h:w;
+    }catch(Exception ignored){}
+    selected=null;cues.clear();if(restore)restore();ready=true;stage.getChildAt(0).setVisibility(View.GONE);frame.setVisibility(View.VISIBLE);fit();
+    texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
+     public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){attach(s);}
+     public boolean onSurfaceTextureDestroyed(SurfaceTexture s){if(ready)player.setSurface(null);return true;}
+     public void onSurfaceTextureUpdated(SurfaceTexture s){}
+     public void onSurfaceTextureSizeChanged(SurfaceTexture s,int w,int h){}
+    });
+    if(texture.isAvailable())attach(texture.getSurfaceTexture());
+    m.setOnCompletionListener(a->{play.setText("Play");seek(in);});update();save();
+   });
+   next.setOnErrorListener((m,a,b)->{if(player==m)ready=false;m.release();toast("Video unavailable. Choose another clip.");return true;});
+   next.prepareAsync();
+  }catch(Exception e){next.release();toast("Open the video again to grant access.");}
+ }
+ void attach(SurfaceTexture s){if(surface!=null)surface.release();surface=new Surface(s);player.setSurface(surface);seek(in);}
+ void pause(){if(ready&&player.isPlaying())player.pause();play.setText("Play");}
+ void seek(int t){if(ready){pos=Math.max(0,Math.min(duration-1,t));player.seekTo(pos,MediaPlayer.SEEK_CLOSEST);update();}}
+ void toggle(){if(!ready){pick();return;}if(player.isPlaying()){pause();return;}if(pos<in||pos>=out)seek(in);player.start();play.setText("Pause");root.removeCallbacks(tick);root.postDelayed(tick,42);}
+ Runnable tick=new Runnable(){public void run(){if(!ready||!player.isPlaying())return;pos=player.getCurrentPosition();if(pos>=out){pause();seek(in);return;}update();root.postDelayed(this,25);}};
+ String time(int t){return String.format(Locale.US,"%02d:%02d.%d",t/60000,t/1000%60,t/100%10);}
+ void update(){clock.setText(time(pos)+" / "+time(duration));label.setText(selected==null?"Video  ·  "+time(out-in):(tail?"◆ End  ":"◆ Start  ")+selected.line);overlay.invalidate();timeline.invalidate();}
+ void mark(boolean first){if(!ready)return;pause();int a=selected==null?in:selected.start,b=selected==null?out:selected.end;if(first)a=pos;else b=pos;
+  if(b-a<100){toast("Leave at least 0.1 seconds.");return;}
+  if(selected==null){in=a;out=b;}else{selected.start=a;selected.end=b;}update();save();}
+ void anchor(boolean last){if(selected==null){toast("Select a text layer first.");return;}pause();tail=last;seek(last?selected.end-1:selected.start);toast("Drag the text to set its "+(last?"end":"start")+" position.");}
+ void layers(){pause();String[] names=new String[cues.size()+1];names[0]="Video trim";for(int i=1;i<names.length;i++)names[i]=time(cues.get(i-1).start)+"   "+cues.get(i-1).line;
+  new AlertDialog.Builder(this).setTitle("Layers").setItems(names,(a,i)->{selected=i==0?null:cues.get(i-1);tail=false;if(selected!=null)seek(selected.start);update();}).show();}
+ void edit(Cue old){
+  if(!ready){pick();return;}pause();
+  Cue q=old!=null?old:new Cue("",Math.min(pos,Math.max(0,duration-500)),Math.min(duration,pos+3000));
+  LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(d(20),0,d(20),0);
+  EditText input=new EditText(this);input.setHint("Enter lyrics or a title");input.setText(q.line);input.setMaxLines(5);box.addView(input);
+  Spinner style=new Spinner(this);style.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Solid","Word by word","Glow"}));style.setSelection(q.style);box.addView(style,-1,d(48));
+  SeekBar size=new SeekBar(this);size.setMax(23);size.setProgress(q.size-3);size.setContentDescription("Text size");box.addView(size,-1,d(48));
+  int[] colors={-1,mint,0xffffb953,0xffff829d,0xff9aaaff,0xff000000};int[] chosen={q.color};
+  LinearLayout palette=row();box.addView(palette);
+  for(int color:colors){TextView v=button(palette,"●",()->{});v.setTextColor(color);v.setTextSize(23);v.setMinWidth(0);v.setPadding(0,0,0,0);v.setLayoutParams(new LinearLayout.LayoutParams(0,d(48),1));v.setOnClickListener(z->{chosen[0]=color;input.setTextColor(color);input.setBackgroundColor(color==0xff000000?-1:panel);});}
+  CheckBox still=new CheckBox(this);still.setText("Remove position animation");if(q.motion)box.addView(still);
+  new AlertDialog.Builder(this).setTitle("Text layer").setView(box).setNegativeButton("Cancel",null).setPositiveButton("Apply",(a,b)->{
+   String s=input.getText().toString().trim();if(s.isEmpty())return;
+   q.line=s;q.style=style.getSelectedItemPosition();q.size=size.getProgress()+3;q.color=chosen[0];if(still.isChecked())q.motion=false;
+   if(old==null)cues.add(q);selected=q;tail=false;seek(q.start);save();
+  }).show();
+ }
+ class Timeline extends View{
+  Paint p=new Paint(1);Timeline(){super(Editor.this);setContentDescription("Scrub video");}
+  protected void onDraw(Canvas c){
+   float unit=getWidth()/(float)Math.max(duration,1);
+   c.drawColor(panel);p.setTextSize(d(10));for(int i=0;i<5;i++){p.setColor(0xffafb3c4);c.drawText(time((int)(duration*(i/5f))),getWidth()*i/5f+3,d(14),p);}
+   p.setColor(selected==null?mint:0xff559684);c.drawRoundRect(in*unit,d(22),out*unit,d(48),d(4),d(4),p);
+   for(Cue q:cues){p.setColor(q==selected?0xffc7b5ff:0xff746694);c.drawRoundRect(q.start*unit,d(54),q.end*unit,d(79),d(4),d(4),p);}
+   if(selected!=null){p.setColor(0xffc7b5ff);c.drawRect(selected.start*unit,d(54),selected.end*unit,d(79),p);}
+   p.setColor(-1);c.drawRect(pos*unit-d(1),0,pos*unit+d(1),getHeight(),p);c.drawCircle(pos*unit,d(4),d(4),p);
+  }
+  public boolean onTouchEvent(MotionEvent e){if(!busy&&ready){pause();seek((int)(duration*(e.getX()/getWidth())));}return true;}
+ }
+ void save(){
+  if(!ready)return;JSONArray arr=new JSONArray();
+  for(Cue q:cues)arr.put(new JSONArray(Arrays.asList(q.line,q.start,q.end,q.style,q.color,q.size,q.x,q.y,q.x2,q.y2,q.motion)));
+  prefs.edit().putString("uri",uri.toString()).putInt("in",in).putInt("out",out).putString("layers",arr.toString()).apply();
+ }
+ void restore(){
+  try{int a=prefs.getInt("in",0),b=prefs.getInt("out",duration);if(a>=0&&b<=duration&&a<b){in=a;out=b;}
+   JSONArray arr=new JSONArray(prefs.getString("layers","[]"));
+   for(int i=0;i<arr.length();i++){JSONArray z=arr.getJSONArray(i);Cue q=new Cue(z.getString(0),z.getInt(1),z.getInt(2));q.style=z.getInt(3);q.color=z.getInt(4);q.size=z.getInt(5);q.x=(float)z.getDouble(6);q.y=(float)z.getDouble(7);q.x2=(float)z.getDouble(8);q.y2=(float)z.getDouble(9);q.motion=z.getBoolean(10);cues.add(q);}
+  }catch(Exception ignored){}
+ }
+ void export(){
+  if(!ready){pick();return;}pause();
+  new AlertDialog.Builder(this).setTitle("Export MP4").setMessage("30 fps • up to 1280 px on the long side\nOriginal AAC audio only. Other audio formats export silently. Keep Pulse open while rendering.").setNegativeButton("Cancel",null).setPositiveButton("Save to Movies",(a,b)->render()).show();
+ }
+ volatile boolean cancel;
+ void render(){
+  busy=true;cancel=false;root.setKeepScreenOn(true);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Exporting").setMessage("Preparing…").setCancelable(false).setNegativeButton("Stop",(a,b)->cancel=true).show();
+  new Thread(()->{
+   String result;
+   try{result=Encoder.write(this,n->runOnUiThread(()->dialog.setMessage(n+"%")));}
+   catch(Exception e){android.util.Log.e("Pulse","Render",e);result=cancel?"Export cancelled":"Export failed. "+e.getMessage();}
+   String message=result;runOnUiThread(()->{busy=false;root.setKeepScreenOn(false);if(!isDestroyed()){dialog.dismiss();toast(message);}});
+  }).start();
+ }
+ protected void onPause(){pause();super.onPause();}
+ protected void onDestroy(){cancel=true;root.removeCallbacks(tick);if(player!=null)player.release();ready=false;if(surface!=null)surface.release();super.onDestroy();}
+}
