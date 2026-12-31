@@ -5,6 +5,9 @@ class Cue {
   int start, end, style, color = -1, size = 8;
   float x = .5f, y = .68f, x2 = x, y2 = y;
   boolean motion;
+  boolean blur, invert;
+  String font = "";
+  float a = 0, b = 1;
   int[] taps = new int[0];
 
   String[] words() {
@@ -29,7 +32,7 @@ class Cue {
 
   float progress(int t) {
     float u = Math.max(0, Math.min(1, (t - start) / (float) (end - start)));
-    return motion ? u * u * (3 - 2 * u) : 0;
+    return motion ? 3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u : 0;
   }
 
   String at(int t) {

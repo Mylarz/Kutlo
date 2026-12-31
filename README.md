@@ -1,10 +1,19 @@
-# Pulse 0.2 for Android 10+
+# Pulse 0.3 for Android 10+
 
 Open a short local video. Drag across the timeline to scrub. Set in and Set out adjust the current layer. Select Video trim in Layers to trim the whole export. Tap the time display to jump to the trim start.
 
 Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Word by word (even intervals), or Glow. Drag directly on the preview to position the selected layer. Tap Start and drag, then tap End and drag to animate it. Swipe the bottom toolbar horizontally for more actions. Layers lists all captions, including overlapping ones.
 
 Pulse saves one draft locally using a reference to the original clip. Opening a new clip replaces the draft. Keep the original file available. Export writes H.264 MP4 to Movies/Pulse with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30 or 1080p60. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
+
+## Tracks and effects
+
+Tap the green V1 row to select the base video or a purple caption to select its text. Small dots indicate saved word timings. Drag to scrub. The lower rows show the video overlay and decoded audio peaks.
+
+- Audio imports one AAC soundtrack in an M4A container at the playhead. It replaces the original sound throughout the project. Outside the track the result is silent. Choose Restore original sound to remove it.
+- Overlay adds one muted clip at the playhead. Choose Size and position to place it in a corner or the center. Each added track runs to its own end or the base trim boundary. Move start here changes the offset.
+- Effects applies to the selected caption. Import a local TTF or OTF, invert the footage inside letters, or add motion blur to moving text. In Easing graph drag the left or right side vertically to change the two curve controls. The time coordinates stay fixed.
+- Keep source media and fonts available. Track changes save directly and are outside the caption and trim undo history. Preview uses separate players, so check the saved file for sync. Inversion reads preview frames and may reduce playback speed.
 
 ## Timing lyrics
 
@@ -17,12 +26,12 @@ Undo and redo retain up to 50 edits while the draft is open. Duplicate starts a 
 
 ## Phone checks before release
 
-Install over 0.1, confirm draft restoration, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
+Install over 0.2, confirm draft restoration, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
 
 ## Build
 Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME and run gradle :app:assembleDebug from this folder. The supplied APK was built directly with Android SDK tools and a separate test key. A locally signed build requires uninstalling the test APK first, which removes the draft.
 
 Run the model tests from this folder with a JDK.
 
-    javac -d out app/src/main/java/studio/pulse/Cue.java tests/Timing.java
+    javac -d out app/src/main/java/studio/pulse/Cue.java app/src/main/java/studio/pulse/TrackTime.java tests/Timing.java
     java -ea -cp out studio.pulse.Timing

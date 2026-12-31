@@ -123,10 +123,11 @@ public class Editor extends Activity {
     frame.setVisibility(View.INVISIBLE);
     texture = new TextureView(this);
     frame.addView(texture);
+    tracks = new Tracks(this);
     overlay =
         new View(this) {
           protected void onDraw(Canvas c) {
-            Art.draw(c, cues, pos);
+            preview(c);
           }
         };
     overlay.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
@@ -160,7 +161,7 @@ public class Editor extends Activity {
     flex(bar, new View(this));
     button(bar, "+ Text", () -> edit(null)).setTextColor(mint);
     timeline = new Timeline();
-    root.addView(timeline, -1, d(88));
+    root.addView(timeline, -1, d(126));
     LinearLayout info = row();
     root.addView(info, -1, d(46));
     label = button(info, "Video", this::layers);
@@ -180,6 +181,9 @@ public class Editor extends Activity {
     LinearLayout tools = row();
     scroll.addView(tools);
     tools.setBackgroundColor(panel);
+    button(tools, "Audio", () -> media(false)).setTextColor(mint);
+    button(tools, "Overlay", () -> media(true)).setTextColor(0xff9cbcff);
+    button(tools, "Effects", this::effects).setTextColor(0xffc7b5ff);
     button(tools, "Tap sync", this::sync).setTextColor(mint);
     button(tools, "Set in", () -> mark(true));
     button(tools, "Set out", () -> mark(false));
@@ -213,6 +217,298 @@ public class Editor extends Activity {
         });
   }
 
+  Tracks tracks;
+  Bitmap snapshot, inset;
+
+  void preview(Canvas c) {
+    Bitmap source = null;
+    if (Art.inverted(cues, pos) && texture.isAvailable()) {
+      int w = c.getWidth(), h = c.getHeight();
+      if (snapshot == null || snapshot.getWidth() != w || snapshot.getHeight() != h)
+        snapshot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+      source = texture.getBitmap(snapshot);
+      if (source != null && tracks.video.visible(pos) && tracks.pip.isAvailable()) {
+        Rect r = tracks.rect(w, h);
+        if (inset == null || inset.getWidth() != r.width() || inset.getHeight() != r.height())
+          inset = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888);
+        if (tracks.pip.getBitmap(inset) != null)
+          new Canvas(source).drawBitmap(inset, r.left, r.top, null);
+      }
+    }
+    Art.draw(c, cues, pos, source);
+  }
+
+  void saveMedia() {
+    prefs
+        .edit()
+        .putString("music", tracks.music.uri == null ? null : tracks.music.uri.toString())
+        .putString("pip", tracks.video.uri == null ? null : tracks.video.uri.toString())
+        .putInt("musicStart", tracks.music.start)
+        .putInt("pipStart", tracks.video.start)
+        .putFloat("width", tracks.fraction)
+        .putInt("corner", tracks.corner)
+        .apply();
+  }
+
+  void restoreMedia(boolean restore) {
+    tracks.clear();
+    tracks.fraction = restore ? prefs.getFloat("width", .42f) : .42f;
+    tracks.corner = restore ? prefs.getInt("corner", 1) : 1;
+    String music = restore ? prefs.getString("music", null) : null,
+        pip = restore ? prefs.getString("pip", null) : null;
+    if (music != null) tracks.music.load(Uri.parse(music), prefs.getInt("musicStart", 0));
+    else tracks.wave();
+    if (pip != null) tracks.video.load(Uri.parse(pip), prefs.getInt("pipStart", 0));
+    saveMedia();
+  }
+
+  void choose(int id) {
+    pause();
+    startActivityForResult(
+        new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(id == 2 ? "audio/*" : id == 3 ? "video/*" : "*/*"),
+        id);
+  }
+
+  boolean font(String key) {
+    if (key.isEmpty() || Art.fonts.containsKey(key)) return true;
+    try (android.os.ParcelFileDescriptor fd =
+        getContentResolver().openFileDescriptor(Uri.parse(key), "r")) {
+      Typeface face = new Typeface.Builder(fd.getFileDescriptor()).build();
+      if (face == null) return false;
+      Art.fonts.put(key, face);
+      return true;
+    } catch (Exception ex) {
+      return false;
+    }
+  }
+
+  void importAsset(int id, Uri u) {
+    if (id == 4) {
+      if (selected != null && font(u.toString())) {
+        selected.font = u.toString();
+        save();
+        update();
+      } else toast("Choose a readable TTF or OTF file.");
+      return;
+    }
+    if (id == 2) {
+      MediaExtractor x = new MediaExtractor();
+      boolean ok = false;
+      try {
+        x.setDataSource(this, u, null);
+        for (int i = 0; i < x.getTrackCount(); i++)
+          if ("audio/mp4a-latm".equals(x.getTrackFormat(i).getString("mime"))) ok = true;
+      } catch (Exception ignored) {
+      } finally {
+        x.release();
+      }
+      if (!ok) {
+        toast("Choose an M4A file with AAC audio.");
+        return;
+      }
+    }
+    (id == 2 ? tracks.music : tracks.video).load(u, pos);
+    saveMedia();
+    update();
+  }
+
+  void media(boolean video) {
+    if (!ready) {
+      pick();
+      return;
+    }
+    pause();
+    Tracks.Layer layer = video ? tracks.video : tracks.music;
+    String[] options =
+        video
+            ? new String[] {
+              "Import muted video here", "Move start here", "Size and position", "Remove overlay"
+            }
+            : new String[] {
+              "Replace sound with AAC / M4A here", "Move start here", "Restore original sound"
+            };
+    new AlertDialog.Builder(this)
+        .setTitle((video ? "Video overlay" : "Soundtrack") + " · " + time(pos))
+        .setItems(
+            options,
+            (a, i) -> {
+              if (i == 0) {
+                choose(video ? 3 : 2);
+                return;
+              }
+              if (layer.uri == null) {
+                toast("Import a track first.");
+                return;
+              }
+              if (i == 1) {
+                layer.start = pos;
+                layer.sync(false, true);
+              } else if (video && i == 2) {
+                placement();
+                return;
+              } else layer.clear();
+              if (!video) tracks.wave();
+              saveMedia();
+              update();
+            })
+        .show();
+  }
+
+  void placement() {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(1);
+    Spinner corner = new Spinner(this);
+    corner.setAdapter(
+        new ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            new String[] {"Top left", "Top right", "Bottom left", "Bottom right", "Center"}));
+    corner.setSelection(tracks.corner);
+    box.addView(corner, -1, d(52));
+    SeekBar size = new SeekBar(this);
+    size.setMin(12);
+    size.setMax(100);
+    size.setProgress(Math.round(tracks.fraction * 100));
+    size.setContentDescription("Overlay size");
+    box.addView(size, -1, d(56));
+    new AlertDialog.Builder(this)
+        .setTitle("Overlay placement")
+        .setView(box)
+        .setPositiveButton(
+            "Apply",
+            (a, i) -> {
+              tracks.corner = corner.getSelectedItemPosition();
+              tracks.fraction = size.getProgress() / 100f;
+              tracks.layout();
+              saveMedia();
+              update();
+            })
+        .setNegativeButton("Cancel", null)
+        .show();
+  }
+
+  void effects() {
+    pause();
+    if (selected == null) {
+      toast("Select a text layer in Layers.");
+      return;
+    }
+    Cue q = selected;
+    new AlertDialog.Builder(this)
+        .setTitle("Text effects")
+        .setItems(
+            new String[] {
+              (q.invert ? "✓  " : "") + "Invert footage inside letters",
+              (q.blur ? "✓  " : "") + "Motion blur",
+              "Easing graph",
+              "Import TTF or OTF",
+              "Reset font"
+            },
+            (dialog, i) -> {
+              if (i == 0) q.invert = !q.invert;
+              if (i == 1) q.blur = !q.blur;
+              if (i == 2) {
+                graph(q);
+                return;
+              }
+              if (i == 3) {
+                choose(4);
+                return;
+              }
+              if (i == 4) q.font = "";
+              update();
+              save();
+            })
+        .show();
+  }
+
+  void graph(Cue q) {
+    Cue curve = new Cue("", 0, 100);
+    curve.motion = true;
+    curve.a = q.a;
+    curve.b = q.b;
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(1);
+    box.setPadding(d(18), 0, d(18), 0);
+    View plot =
+        new View(this) {
+          Paint p = new Paint(1);
+
+          protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            c.drawColor(bg);
+            p.setColor(panel);
+            p.setStrokeWidth(d(1));
+            for (int j = 0; j <= 4; j++) {
+              c.drawLine(w * j / 4, 0, w * j / 4, h, p);
+              c.drawLine(0, h * j / 4, w, h * j / 4, p);
+            }
+            p.setColor(mint);
+            p.setStrokeWidth(d(3));
+            for (int j = 1; j <= 100; j++)
+              c.drawLine(
+                  w * (j - 1) / 100f,
+                  h * (1 - curve.progress(j - 1)),
+                  w * j / 100f,
+                  h * (1 - curve.progress(j)),
+                  p);
+            p.setColor(-1);
+            c.drawCircle(w / 3f, h * (1 - curve.a), d(6), p);
+            c.drawCircle(2 * w / 3f, h * (1 - curve.b), d(6), p);
+          }
+
+          public boolean onTouchEvent(MotionEvent e) {
+            float y = Math.max(0, Math.min(1, 1 - e.getY() / getHeight()));
+            if (e.getX() < getWidth() / 2) curve.a = y;
+            else curve.b = y;
+            invalidate();
+            return true;
+          }
+        };
+    box.addView(plot, -1, d(185));
+    LinearLayout r = row();
+    box.addView(r);
+    button(
+        r,
+        "Linear",
+        () -> {
+          curve.a = 1f / 3;
+          curve.b = 2f / 3;
+          plot.invalidate();
+        });
+    button(
+        r,
+        "Smooth",
+        () -> {
+          curve.a = 0;
+          curve.b = 1;
+          plot.invalidate();
+        });
+    button(
+        r,
+        "Ease out",
+        () -> {
+          curve.a = curve.b = 1;
+          plot.invalidate();
+        });
+    new AlertDialog.Builder(this)
+        .setTitle("Position easing")
+        .setMessage("Drag either half vertically. Set Start and End positions to see the motion.")
+        .setView(box)
+        .setPositiveButton(
+            "Apply",
+            (a, i) -> {
+              q.a = curve.a;
+              q.b = curve.b;
+              update();
+              save();
+            })
+        .setNegativeButton("Cancel", null)
+        .show();
+  }
+
   void fit() {
     if (!ready || stage.getWidth() == 0) return;
     float scale = Math.min(stage.getWidth() / (float) vw, stage.getHeight() / (float) vh);
@@ -236,6 +532,10 @@ public class Editor extends Activity {
     try {
       getContentResolver().takePersistableUriPermission(u, 1);
     } catch (Exception ignored) {
+    }
+    if (req != 1) {
+      importAsset(req, u);
+      return;
     }
     if (ready)
       new AlertDialog.Builder(this)
@@ -281,6 +581,7 @@ public class Editor extends Activity {
             cues.clear();
             if (restore) restore();
             ready = true;
+            restoreMedia(restore);
             stage.getChildAt(0).setVisibility(View.GONE);
             frame.setVisibility(View.VISIBLE);
             fit();
@@ -295,7 +596,9 @@ public class Editor extends Activity {
                     return true;
                   }
 
-                  public void onSurfaceTextureUpdated(SurfaceTexture s) {}
+                  public void onSurfaceTextureUpdated(SurfaceTexture s) {
+                    if (Art.inverted(cues, pos)) overlay.invalidate();
+                  }
 
                   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {}
                 });
@@ -311,7 +614,11 @@ public class Editor extends Activity {
       next.setOnErrorListener(
           (m, a, b) -> {
             busy = false;
-            if (player == m) ready = false;
+            if (player == m) {
+              ready = false;
+              tracks.clear();
+              player = null;
+            }
             m.release();
             toast("Video unavailable. Choose another clip.");
             return true;
@@ -333,6 +640,7 @@ public class Editor extends Activity {
 
   void pause() {
     if (ready && player.isPlaying()) player.pause();
+    if (ready) tracks.sync(false, false);
     play.setText("Play");
   }
 
@@ -340,6 +648,7 @@ public class Editor extends Activity {
     if (ready) {
       pos = Math.max(0, Math.min(duration - 1, t));
       player.seekTo(pos, MediaPlayer.SEEK_CLOSEST);
+      tracks.sync(player.isPlaying(), true);
       update();
     }
   }
@@ -355,6 +664,7 @@ public class Editor extends Activity {
     }
     if (pos < in || pos >= out) seek(in);
     player.start();
+    tracks.sync(true, true);
     play.setText("Pause");
     root.removeCallbacks(tick);
     root.postDelayed(tick, 42);
@@ -365,6 +675,7 @@ public class Editor extends Activity {
         public void run() {
           if (!ready || !player.isPlaying()) return;
           pos = player.getCurrentPosition();
+          tracks.sync(true, false);
           if (pos >= out) {
             pause();
             seek(in);
@@ -534,24 +845,109 @@ public class Editor extends Activity {
         p.setColor(0xffafb3c4);
         c.drawText(time((int) (duration * (i / 5f))), getWidth() * i / 5f + 3, d(14), p);
       }
+      p.setColor(0xff171922);
+      c.drawRoundRect(0, d(22), getWidth(), d(48), d(4), d(4), p);
+      c.drawRoundRect(0, d(54), getWidth(), d(79), d(4), d(4), p);
       p.setColor(selected == null ? mint : 0xff559684);
       c.drawRoundRect(in * unit, d(22), out * unit, d(48), d(4), d(4), p);
+      caption(c, "V1    " + time(out - in), in * unit, out * unit, 39);
+      if (cues.isEmpty()) {
+        p.setColor(0xffababbb);
+        c.drawText("T     Add a caption with + Text", d(8), d(70), p);
+      }
       for (Cue q : cues) {
         p.setColor(q == selected ? 0xffc7b5ff : 0xff746694);
         c.drawRoundRect(q.start * unit, d(54), q.end * unit, d(79), d(4), d(4), p);
+        caption(c, q.line, q.start * unit, q.end * unit, 69);
       }
       if (selected != null) {
         p.setColor(0xffc7b5ff);
         c.drawRect(selected.start * unit, d(54), selected.end * unit, d(79), p);
+        caption(c, selected.line, selected.start * unit, selected.end * unit, 69);
+      }
+      p.setColor(0xff9cbcff);
+      if (tracks.video.uri != null)
+        c.drawRoundRect(
+            unit * tracks.video.start,
+            d(84),
+            unit * (tracks.video.start + tracks.video.length),
+            d(98),
+            d(3),
+            d(3),
+            p);
+      p.setColor(mint);
+      p.setStrokeWidth(1);
+      if (tracks.video.uri != null)
+        caption(
+            c,
+            "V2   Overlay",
+            unit * tracks.video.start,
+            unit * (tracks.video.start + tracks.video.length),
+            95);
+      else {
+        p.setColor(0xff8894ac);
+        c.drawText("+    Video overlay", d(8), d(95), p);
+      }
+      p.setColor(mint);
+      if (tracks.peaks != null) {
+        float[] peaks = tracks.peaks;
+        for (int i = 0; i < peaks.length; i++) {
+          float x = getWidth() * i / (float) peaks.length, amp = d(11) * peaks[i];
+          c.drawLine(x, d(112) - amp, x, d(112) + amp, p);
+        }
+      }
+      if (selected != null && selected.timed()) {
+        p.setColor(bg);
+        for (int t : selected.taps) c.drawCircle(t * unit, d(75), d(2), p);
       }
       p.setColor(-1);
       c.drawRect(pos * unit - d(1), 0, pos * unit + d(1), getHeight(), p);
       c.drawCircle(pos * unit, d(4), d(4), p);
     }
 
+    void caption(Canvas c, String name, float l, float r, int y) {
+      if (r - l < d(12)) return;
+      c.save();
+      c.clipRect(l, 0, r - d(3), getHeight());
+      p.setColor(bg);
+      p.setTypeface(Typeface.DEFAULT_BOLD);
+      c.drawText(name.replace('\n', ' '), l + d(6), d(y), p);
+      p.setTypeface(Typeface.DEFAULT);
+      c.restore();
+    }
+
+    float downX, downY;
+
     public boolean onTouchEvent(MotionEvent e) {
       if (!busy && ready) {
         pause();
+        if (e.getAction() == 0) {
+          downX = e.getX();
+          downY = e.getY();
+        }
+        if (e.getAction() == 1
+            && Math.abs(e.getX() - downX) < d(5)
+            && Math.abs(e.getY() - downY) < d(5)) {
+          int t = (int) (duration * (e.getX() / getWidth()));
+          if (downY >= d(22) && downY <= d(48)) {
+            selected = null;
+            tail = false;
+          }
+          if (downY >= d(54) && downY <= d(79)) {
+            for (int i = cues.size() - 1; i >= 0; i--) {
+              Cue q = cues.get(i);
+              if (t >= q.start && t < q.end) {
+                selected = q;
+                tail = false;
+                break;
+              }
+            }
+          }
+          if (downY >= d(84) && downY <= d(98)) {
+            media(true);
+            return true;
+          }
+        }
         seek((int) (duration * (e.getX() / getWidth())));
       }
       return true;
@@ -605,6 +1001,11 @@ public class Editor extends Activity {
     q.x2 = src.x2;
     q.y2 = src.y2;
     q.motion = src.motion;
+    q.invert = src.invert;
+    q.blur = src.blur;
+    q.a = src.a;
+    q.b = src.b;
+    q.font = src.font;
     q.size = src.size;
     q.style = src.style;
     q.color = src.color;
@@ -747,7 +1148,7 @@ public class Editor extends Activity {
           new JSONArray(
               Arrays.asList(
                   q.line, q.start, q.end, q.style, q.color, q.size, q.x, q.y, q.x2, q.y2, q.motion,
-                  taps)));
+                  taps, q.invert, q.blur, q.a, q.b, q.font)));
     }
     String state = new JSONArray(Arrays.asList(in, out, arr.toString())).toString();
     if (last != null && !last.equals(state)) {
@@ -786,6 +1187,12 @@ public class Editor extends Activity {
         q.x2 = (float) z.getDouble(8);
         q.y2 = (float) z.getDouble(9);
         q.motion = z.getBoolean(10);
+        q.invert = z.optBoolean(12);
+        q.blur = z.optBoolean(13);
+        q.a = (float) z.optDouble(14, 0);
+        q.b = (float) z.optDouble(15, 1);
+        q.font = z.optString(16, "");
+        if (!font(q.font)) toast("Reimport the missing font in Effects.");
         JSONArray taps = z.optJSONArray(11);
         if (taps != null) {
           q.taps = new int[taps.length()];
@@ -798,6 +1205,11 @@ public class Editor extends Activity {
   }
 
   void export() {
+    if (tracks.music.uri != null && !tracks.music.prepared
+        || tracks.video.uri != null && !tracks.video.prepared) {
+      toast("Wait for the track to load.");
+      return;
+    }
     if (!ready) {
       pick();
       return;
@@ -869,6 +1281,7 @@ public class Editor extends Activity {
   protected void onDestroy() {
     cancel = true;
     root.removeCallbacks(tick);
+    tracks.clear();
     if (player != null) player.release();
     ready = false;
     if (surface != null) surface.release();

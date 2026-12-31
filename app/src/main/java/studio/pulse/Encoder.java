@@ -48,9 +48,13 @@ class Encoder {
     MediaMuxer mux = null;
     MediaExtractor audio = new MediaExtractor();
     try (ParcelFileDescriptor fd = cr.openFileDescriptor(dest, "rw");
-        MediaMetadataRetriever src = new MediaMetadataRetriever()) {
+        MediaMetadataRetriever src = new MediaMetadataRetriever();
+        MediaMetadataRetriever pip = new MediaMetadataRetriever()) {
       src.setDataSource(e, e.uri);
-      audio.setDataSource(e, e.uri, null);
+      Tracks.Layer video = e.tracks.video, music = e.tracks.music;
+      if (video.uri != null) pip.setDataSource(e, video.uri);
+      audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
+      long offset = music.uri == null ? 0 : music.start * 1000L;
       int fps = preset == 2 ? 60 : 30;
       float scale =
           Math.min(
@@ -75,9 +79,11 @@ class Encoder {
         MediaFormat f = audio.getTrackFormat(i);
         if ("audio/mp4a-latm".equals(f.getString("mime"))) {
           audio.selectTrack(i);
-          audio.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-          while (audio.getSampleTime() >= 0 && audio.getSampleTime() < start) audio.advance();
-          if (audio.getSampleTime() >= 0 && audio.getSampleTime() < end) at = mux.addTrack(f);
+          audio.seekTo(Math.max(0, start - offset), MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+          while (audio.getSampleTime() >= 0 && audio.getSampleTime() + offset < start)
+            audio.advance();
+          if (audio.getSampleTime() >= 0 && audio.getSampleTime() + offset < end)
+            at = mux.addTrack(f);
           break;
         }
       }
@@ -105,7 +111,23 @@ class Encoder {
             if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
             c.drawBitmap(b, null, rect, paint);
             b.recycle();
-            Art.draw(c, e.cues, (int) (t / 1000));
+            int ms = (int) (t / 1000);
+            if (video.uri != null && video.visible(ms)) {
+              Rect box = e.tracks.rect(w, h);
+              Bitmap extra =
+                  pip.getScaledFrameAtTime(
+                      t - video.start * 1000L,
+                      MediaMetadataRetriever.OPTION_CLOSEST,
+                      box.width(),
+                      box.height());
+              if (extra == null) throw new IOException("Overlay frame unavailable");
+              c.drawBitmap(extra, null, box, paint);
+              extra.recycle();
+            }
+            Bitmap source =
+                Art.inverted(e.cues, ms) ? frame.copy(Bitmap.Config.ARGB_8888, false) : null;
+            Art.draw(c, e.cues, ms, source);
+            if (source != null) source.recycle();
             frame.getPixels(pixels, 0, w, 0, 0, w, h);
             Image im = codec.getInputImage(id);
             if (im == null) throw new IOException("Unsupported encoder");
@@ -126,13 +148,16 @@ class Encoder {
             mux.writeSampleData(vt, codec.getOutputBuffer(k), info);
           codec.releaseOutputBuffer(k, false);
           while (at >= 0
-              && audio.getSampleTime() >= start
-              && audio.getSampleTime() < end
-              && (last || audio.getSampleTime() - start <= info.presentationTimeUs)) {
+              && audio.getSampleTime() >= 0
+              && audio.getSampleTime() + offset >= start
+              && audio.getSampleTime() + offset < end
+              && (last
+                  || TrackTime.outputUs(audio.getSampleTime(), offset, start)
+                      <= info.presentationTimeUs)) {
             sound.clear();
             int size = audio.readSampleData(sound, 0);
             if (size < 0) break;
-            ai.set(0, size, audio.getSampleTime() - start, 1);
+            ai.set(0, size, TrackTime.outputUs(audio.getSampleTime(), offset, start), 1);
             mux.writeSampleData(at, sound, ai);
             audio.advance();
           }

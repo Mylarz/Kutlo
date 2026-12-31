@@ -39,6 +39,23 @@ class Timing {
     assert !q.timed();
     q.taps = new int[] {250, 470};
     assert !q.timed();
+    q.a = 1f / 3;
+    q.b = 2f / 3;
+    for (int i = 0; i < 100; i++) {
+      int t = q.start + (q.end - q.start) * i / 100;
+      assert Math.abs(q.progress(t) - i / 100f) < .001f;
+    }
+    q.a = q.b = 1;
+    assert q.progress((q.start + q.end) / 2) == .875f;
+    assert !TrackTime.contains(19, 20, 5);
+    assert TrackTime.contains(20, 20, 5);
+    assert TrackTime.contains(24, 20, 5);
+    assert !TrackTime.contains(25, 20, 5);
+    assert TrackTime.outputUs(0, 2000000, 500000) == 1500000;
+    assert TrackTime.outputUs(500000, 2000000, 2500000) == 0;
+    assert TrackTime.bin(500000, 1000, 720) == 360;
+    assert TrackTime.bin(1000000, 1000, 720) == -1;
+    assert TrackTime.bin(-1, 1000, 720) == -1;
     System.out.println("Timing checks passed");
   }
 }
