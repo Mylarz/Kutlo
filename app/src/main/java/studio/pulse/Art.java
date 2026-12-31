@@ -16,6 +16,10 @@ class Art {
   }
 
   static void draw(Canvas c, List<Cue> cues, int t, Bitmap source) {
+    draw(c, cues, t, source, false);
+  }
+
+  static void draw(Canvas c, List<Cue> cues, int t, Bitmap source, boolean mask) {
     int w = c.getWidth(), h = c.getHeight();
     Paint p = new Paint(3);
     p.setTextAlign(Paint.Align.CENTER);
@@ -34,7 +38,9 @@ class Art {
       p.clearShadowLayer();
       p.setShader(null);
       p.setColorFilter(null);
-      if (q.invert && source != null) {
+      if (mask) {
+        p.setColor(Color.WHITE);
+      } else if (q.invert && source != null) {
         BitmapShader shader =
             new BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         Matrix m = new Matrix();

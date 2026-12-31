@@ -57,6 +57,21 @@ public class Editor extends Activity {
     return v;
   }
 
+  void icon(TextView v, String name, int color) {
+    if (name.equals(v.getTag())) return;
+    v.setTag(name);
+    v.setText("");
+    v.setContentDescription(name);
+    v.setPadding(0, 0, 0, 0);
+    v.setCompoundDrawables(null, null, null, null);
+    v.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33ffffff),
+            new android.graphics.drawable.InsetDrawable(new Glyph(name, color, d(22)), d(12)),
+            null));
+    v.setLayoutParams(new LinearLayout.LayoutParams(d(46), d(46)));
+  }
+
   void accent(TextView v) {
     GradientDrawable g = new GradientDrawable();
     g.setColor(mint);
@@ -101,8 +116,11 @@ public class Editor extends Activity {
     title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     title.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
     title.setContentDescription("Back to projects");
-    title.setLetterSpacing(.02f);
-    title.setTextColor(mint);
+    title.setCompoundDrawables(new Glyph("Back", mint, d(21)), null, null, null);
+    title.setCompoundDrawablePadding(d(5));
+    title.setPadding(0, 0, 0, 0);
+    title.setLetterSpacing(.01f);
+    title.setTextColor(-1);
 
     undo = button(top, "↶", () -> history(true));
     redo = button(top, "↷", () -> history(false));
@@ -114,7 +132,11 @@ public class Editor extends Activity {
       v.setAlpha(.35f);
     }
 
-    accent(button(top, "Export", this::export));
+    icon(undo, "Undo", -1);
+    icon(redo, "Redo", -1);
+    TextView exportAction = button(top, "Export", this::export);
+    accent(exportAction);
+    exportAction.setLayoutParams(new LinearLayout.LayoutParams(-2, d(38)));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
     stage.setBackgroundColor(0xff0a0a0b);
@@ -174,9 +196,10 @@ public class Editor extends Activity {
               pause();
               seek(pos - 33);
             });
+    icon(back, "Previous", -1);
     back.setContentDescription("Back 33 milliseconds");
     play = button(bar, "Play", this::toggle);
-    play.setTextColor(mint);
+    icon(play, "Play", mint);
     TextView forward =
         button(
             bar,
@@ -185,6 +208,7 @@ public class Editor extends Activity {
               pause();
               seek(pos + 33);
             });
+    icon(forward, "Next", -1);
     forward.setContentDescription("Forward 33 milliseconds");
     clock =
         button(
@@ -200,7 +224,10 @@ public class Editor extends Activity {
     clock.setAutoSizeTextTypeUniformWithConfiguration(
         9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     clock.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
-    button(bar, "Beat", this::beat).setTextColor(0xffffb58e);
+    TextView beat = button(bar, "Beat", this::beat);
+    beat.setTextColor(0xffffb58e);
+    beat.setCompoundDrawables(new Glyph("Beat", 0xffffb58e, d(19)), null, null, null);
+    beat.setCompoundDrawablePadding(d(5));
     timeline = new Timeline();
     root.addView(
         timeline, -1, d(getResources().getConfiguration().screenHeightDp < 670 ? 132 : 182));
@@ -211,13 +238,15 @@ public class Editor extends Activity {
     label.setEllipsize(android.text.TextUtils.TruncateAt.END);
     label.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
     label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    button(info, "Layers", this::layers);
+    icon(button(info, "Layers", this::layers), "Layers", -1);
     TextView add = button(info, "+", this::addLayer);
     add.setContentDescription("Add layer");
     add.setTextSize(25);
     accent(add);
+    add.setLayoutParams(new LinearLayout.LayoutParams(d(38), d(38)));
+    add.setPadding(0, 0, 0, 0);
     dock = row();
-    root.addView(dock, -1, d(57));
+    root.addView(dock, -1, d(67));
     dock.setBackgroundColor(panel);
     rebuildDock();
     projects.showHome();
@@ -701,7 +730,7 @@ public class Editor extends Activity {
               return;
             }
             projects.activate(id);
-            heading.setText("‹   " + prefs.getString("name", "Kutlo"));
+            heading.setText(prefs.getString("name", "Kutlo"));
             timeline.zoom = 1;
             timeline.scrollYpx = 0;
             markers();
@@ -752,7 +781,7 @@ public class Editor extends Activity {
             if (texture.isAvailable()) attach(texture.getSurfaceTexture());
             m.setOnCompletionListener(
                 a -> {
-                  play.setText("Play");
+                  icon(play, "Play", mint);
                   seek(in);
                 });
             update();
@@ -788,7 +817,7 @@ public class Editor extends Activity {
   void pause() {
     if (ready && player.isPlaying()) player.pause();
     if (ready) tracks.sync(false, false);
-    play.setText("Play");
+    icon(play, "Play", mint);
   }
 
   void seek(int t) {
@@ -812,7 +841,7 @@ public class Editor extends Activity {
     if (pos < in || pos >= out) seek(in);
     player.start();
     tracks.sync(true, true);
-    play.setText("Pause");
+    icon(play, "Pause", mint);
     root.removeCallbacks(tick);
     root.postDelayed(tick, 42);
   }
@@ -838,11 +867,13 @@ public class Editor extends Activity {
   }
 
   void update() {
-    clock.setText(time(pos) + String.format(Locale.US, "%02d", pos % 100));
+    clock.setText(
+        String.format(Locale.US, "%02d:%02d.%03d", pos / 60000, pos / 1000 % 60, pos % 1000));
     if (dockFor != selected) {
       rebuildDock();
       timeline.focus();
     }
+    label.setTextColor(selected == null ? mint : 0xffd2c1f5);
     label.setText(
         selected == null
             ? "Video  ·  " + time(out - in)
@@ -1003,12 +1034,16 @@ public class Editor extends Activity {
 
   void tool(String title, Runnable run) {
     TextView v = button(dock, title, run);
-    v.setPadding(0, 0, 0, 0);
+    boolean strong = title.equals("Tap sync") || title.equals("Text");
+    int color = strong ? mint : 0xffe6e8eb;
+    v.setTextColor(color);
+    v.setTypeface(Typeface.create("sans-serif-medium", 0));
+    v.setTextSize(12);
+    v.setPadding(0, d(4), 0, d(4));
     v.setSingleLine();
-    v.setAutoSizeTextTypeUniformWithConfiguration(
-        10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    v.setCompoundDrawables(null, new Glyph(title, color, d(22)), null, null);
+    v.setCompoundDrawablePadding(d(5));
     v.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
-    if (title.equals("Tap sync") || title.equals("Text")) v.setTextColor(mint);
   }
 
   void rebuildDock() {
@@ -1631,29 +1666,36 @@ public class Editor extends Activity {
       return;
     }
     pause();
-    String[] options = {"720p  •  30 fps", "1080p  •  30 fps", "1080p  •  60 fps"};
+    String[] options = {"720p    ·    30 fps", "1080p    ·    30 fps", "1080p    ·    60 fps"};
     int[] choice = {0};
+    boolean overlayPresent = tracks.video.uri != null;
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(1);
+    box.setPadding(d(18), 0, d(18), d(8));
+    CheckBox legacy = new CheckBox(this);
+    legacy.setChecked(overlayPresent);
+    legacy.setEnabled(!overlayPresent);
+    legacy.setText(overlayPresent ? "Compatibility mode for overlays" : "Use compatibility mode");
+    box.addView(legacy);
+    TextView note = new TextView(this);
+    note.setTextSize(13);
+    note.setPadding(d(6), 0, d(6), 0);
+    note.setText(
+        (overlayPresent ? "" : "GPU acceleration is automatic. ")
+            + "Keep Kutlo open. AAC audio only. Other formats export silently.");
+    box.addView(note);
     new AlertDialog.Builder(this)
-        .setTitle("MP4  /  Maximum quality")
+        .setTitle("Export video")
         .setSingleChoiceItems(options, 0, (a, i) -> choice[0] = i)
+        .setView(box)
         .setNegativeButton("Cancel", null)
-        .setPositiveButton(
-            "Next",
-            (a, b) ->
-                new AlertDialog.Builder(this)
-                    .setTitle(options[choice[0]])
-                    .setMessage(
-                        "Original aspect ratio. AAC audio only. Other tracks export silently. Keep"
-                            + " Kutlo open. If your encoder fails, try 720p.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save to Movies", (z, k) -> render(choice[0]))
-                    .show())
+        .setPositiveButton("Save MP4", (a, b) -> render(choice[0], legacy.isChecked()))
         .show();
   }
 
   volatile boolean cancel;
 
-  void render(int preset) {
+  void render(int preset, boolean compatibility) {
     busy = true;
     cancel = false;
     root.setKeepScreenOn(true);
@@ -1678,6 +1720,8 @@ public class Editor extends Activity {
             .setNegativeButton("Stop", null)
             .show();
     long began = SystemClock.elapsedRealtime();
+    long[] stageStart = {began};
+    String[] engine = {""};
     Runnable timer =
         new Runnable() {
           public void run() {
@@ -1713,6 +1757,7 @@ public class Editor extends Activity {
                                   if (total == 0) {
                                     progress.setIndeterminate(true);
                                     status.setText(phase);
+                                    stageStart[0] = SystemClock.elapsedRealtime();
                                   } else {
                                     progress.setIndeterminate(false);
                                     int n = TrackTime.permille(done, total);
@@ -1721,13 +1766,24 @@ public class Editor extends Activity {
                                         n == 0
                                             ? "<0.1%"
                                             : String.format(Locale.US, "%.1f%%", n / 10f);
-                                    status.setText(
-                                        "Frame " + done + " of " + total + "   ·   " + label);
+                                    engine[0] = phase;
+                                    long dt = SystemClock.elapsedRealtime() - stageStart[0];
+                                    String eta =
+                                        dt > 1200 && done > 5
+                                            ? "    ·    ~"
+                                                + Math.max(
+                                                    1,
+                                                    Math.round(
+                                                        (total - done) * dt / (1000.0 * done)))
+                                                + "s left"
+                                            : "";
+                                    status.setText(phase + "   ·   " + label + eta);
                                   }
                                   if (phase.equals("Saving video…"))
                                     dialog.getButton(-2).setEnabled(false);
                                 }),
-                        audio);
+                        audio,
+                        compatibility);
               } catch (Exception ex) {
                 android.util.Log.e("Kutlo", "Export", ex);
                 error =
@@ -1746,7 +1802,16 @@ public class Editor extends Activity {
                     if (saved != null) {
                       new AlertDialog.Builder(this)
                           .setTitle("Export complete")
-                          .setMessage("Saved to Movies/Kutlo" + (audio[0] ? "" : " without audio"))
+                          .setMessage(
+                              "Saved to Movies/Kutlo"
+                                  + (audio[0] ? "" : " without audio")
+                                  + "\n"
+                                  + engine[0]
+                                  + "   ·   "
+                                  + String.format(
+                                      Locale.US,
+                                      "%.1f s",
+                                      (SystemClock.elapsedRealtime() - began) / 1000f))
                           .setPositiveButton(
                               "Open video",
                               (a, i) -> {
@@ -1767,7 +1832,7 @@ public class Editor extends Activity {
                           .setTitle("Export failed")
                           .setMessage(
                               reason + "\n\nCheck free space and access to the source files.")
-                          .setPositiveButton("Retry at 720p", (a, i) -> render(0))
+                          .setPositiveButton("Retry at 720p", (a, i) -> render(0, true))
                           .setNegativeButton("Close", null)
                           .show();
                   });

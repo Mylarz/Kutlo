@@ -1,14 +1,22 @@
-# Kutlo 0.6 for Android 10+
+# Kutlo Beta 0.7 for Android 10+
 
 Open a short local video. Drag across the timeline to scrub. Pinch to zoom around the fixed playhead. Drag up or down to find other layers. Select Trim for video or More for captions to set in and out points. Select Video trim in Layers to trim the whole export. Tap the time display to jump to the trim start.
 
 Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Word by word (even intervals), or Glow. Drag directly on the preview to position the selected layer. Under More, choose Start position and drag, then End position and drag. The bottom tools change with your selected layer. Layers lists all captions, including overlapping ones.
 
-Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The previous Pulse draft appears as First edit. The Android package stays studio.pulse for updates. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30 or 1080p60. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
+Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30 or 1080p60. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
+
+## Accelerated export
+
+For standard dynamic range clips with optional captions, Kutlo tries sequential MediaCodec decoding into a SurfaceTexture. OpenGL ES composites caption textures directly onto the H.264 encoder surface. Inverted captions use the video texture as a color source. The app caches the last static caption until its displayed words change.
+
+A second video overlay uses the compatibility renderer. Unsupported HDR and failures during accelerated export retry in compatibility mode. Selecting compatibility in the export dialog skips the GPU attempt. Both paths use the same timeline, audio copying and MP4 checks. Time estimates are based on submitted frames and do not include finalization.
+
+To compare on a phone, export the same 10-second project twice at 720p30, once on automatic and once with compatibility checked. Check both completion times and renderer names. Compare orientation, the first and last frames, inversion, caption timing and audio sync. Test a rotated portrait recording too.
 
 ## Export status
 
-Keep Kutlo open. The timer starts immediately. Preparation shows the current task. Rendering shows frames submitted to the encoder. Kutlo checks the MP4 video track and duration before publishing the file. Wait for Export complete and use Open video to review playback. If an error appears, the dialog offers a 720p retry. Unrotated short clips can use timestamp-indexed batch reads. Other clips use scaled frame retrieval.
+Keep Kutlo open. The timer starts immediately. Preparation shows the current task. Rendering shows frames submitted to the encoder. Kutlo checks the MP4 video track and duration before publishing the file. Wait for Export complete and use Open video to review playback. If an error appears, the dialog offers a 720p retry. In compatibility mode, eligible short clips use timestamp-indexed batch reads. Other clips use scaled frame retrieval.
 
 ## Join clips
 
@@ -44,7 +52,7 @@ Undo and redo retain up to 50 edits while the draft is open. Duplicate starts a 
 
 ## Phone checks before release
 
-Install over 0.5, confirm draft restoration, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
+Install alongside 0.6, create a new draft, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
 
 ## Build
 Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME and run gradle :app:assembleDebug from this folder. The supplied APK was built directly with Android SDK tools and a separate test key. A locally signed build requires uninstalling the test APK first, which removes local projects.

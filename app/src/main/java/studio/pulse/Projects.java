@@ -99,16 +99,17 @@ final class Projects extends ScrollView {
     ImageView icon = new ImageView(e);
     icon.setImageResource(getResources().getIdentifier("icon", "drawable", e.getPackageName()));
     brand.addView(icon, e.d(46), e.d(46));
-    brand.addView(text("  Kutlo", 29, -1));
+    brand.addView(text("  Kutlo", 26, -1));
     e.flex(brand, new View(e));
 
-    space(32);
+    brand.addView(text("BETA   0.7", 12, mint));
+    space(22);
     LinearLayout create = e.row();
-    create.setBackground(card(panel));
+    create.setBackground(card(mint));
     create.setPadding(e.d(20), 0, e.d(20), 0);
-    create.addView(text("New project", 19, -1));
+    create.addView(text("New project", 18, bg));
     e.flex(create, new View(e));
-    create.addView(text("+", 34, mint));
+    create.addView(text("+", 30, bg));
     create.setOnClickListener(
         v -> {
           if (!e.busy) e.pick();
@@ -118,7 +119,7 @@ final class Projects extends ScrollView {
     LinearLayout combine = e.row();
     combine.setBackground(card(panel));
     combine.setPadding(e.d(20), 0, e.d(20), 0);
-    combine.addView(text("Join clips", 18, -1));
+    combine.addView(text("Join clips", 16, -1));
     e.flex(combine, new View(e));
     combine.addView(text("›", 30, mint));
     combine.setOnClickListener(
@@ -126,7 +127,7 @@ final class Projects extends ScrollView {
           if (!e.busy) e.sequence.pick();
         });
     list.addView(combine, -1, e.d(60));
-    space(34);
+    space(24);
     ArrayList<String> items = ids();
     list.addView(text("Your projects", 21, -1));
     space(15);

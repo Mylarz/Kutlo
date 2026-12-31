@@ -1,0 +1,135 @@
+package studio.pulse;
+
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+
+// Shared 24 dp coordinate system for the editor controls.
+final class Glyph extends Drawable {
+  final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+  final Path path;
+  final String name;
+
+  Glyph(String n, int color, int size) {
+    name = n;
+    String s;
+    switch (n) {
+      case "Back":
+        s = "M15 5 L8 12 L15 19";
+        break;
+      case "Undo":
+      case "Redo":
+        s = "M8 5L3 10L8 15M4 10H14Q21 10 21 17V19";
+        break;
+      case "Previous":
+      case "Next":
+        s = "M5 5V19M19 5L9 12L19 19Z";
+        break;
+      case "Play":
+        s = "M6 3.5L20 12L6 20.5Z";
+        break;
+      case "Pause":
+        s = "M5 4H10V20H5ZM14 4H19V20H14Z";
+        break;
+      case "Beat":
+        s = "M2 12H7L10 4L14 20L17 12H22";
+        break;
+      case "Text":
+        s = "M4 8V5H20V8M12 5V20M8 20H16";
+        break;
+      case "Audio":
+        s = "M3 10V14M7.5 6V18M12 3V21M16.5 8V16M21 10V14";
+        break;
+      case "Overlay":
+        s = "M7 16H3V4H17V7M8 9H21V20H8Z";
+        break;
+      case "Trim":
+        s = "M7 3V21M17 3V21M4 6H20M4 18H20";
+        break;
+      case "Edit":
+        s = "M4 16L16 4Q17.5 2.5 19 4L20 5Q21.5 6.5 20 8L8 20L3 21ZM14 6L18 10";
+        break;
+      case "Tap sync":
+        s = "M3 7V17M7.5 3V21M12 8V16M16.5 6V18M21 10V14";
+        break;
+      case "Key":
+        s = "M12 2L22 12L12 22L2 12ZM9 12H15M12 9V15";
+        break;
+      case "Effects":
+        s = "M10 4Q11 12 18 13Q11 14 10 22Q9 14 2 13Q9 12 10 4ZM19 2V8M16 5H22";
+        break;
+      case "Layers":
+        s = "M2 8L12 3L22 8L12 13ZM3 13L12 17L21 13M3 17L12 21L21 17";
+        break;
+      case "Add":
+        s = "M5 12H19M12 5V19";
+        break;
+      default:
+        s = "M4 12H4.4M12 12H12.4M20 12H20.4";
+    }
+    path = cache.computeIfAbsent(s, Glyph::read);
+    ink.setColor(color);
+    ink.setStrokeWidth(n.equals("More") ? 3.5f : 1.9f);
+    ink.setStrokeCap(Paint.Cap.ROUND);
+    ink.setStrokeJoin(Paint.Join.ROUND);
+    ink.setStyle(n.equals("Play") || n.equals("Pause") ? Paint.Style.FILL : Paint.Style.STROKE);
+    setBounds(0, 0, size, size);
+  }
+
+  static final java.util.Map<String, Path> cache = new java.util.HashMap<>();
+
+  static Path read(String spec) {
+    Path p = new Path();
+    float x = 0, y = 0;
+    try (java.util.Scanner sc =
+        new java.util.Scanner(spec.replaceAll("([A-Z])", " $1 ")).useLocale(java.util.Locale.US)) {
+      while (sc.hasNext()) {
+        String cmd = sc.next();
+        switch (cmd) {
+          case "M":
+            p.moveTo(x = sc.nextFloat(), y = sc.nextFloat());
+            break;
+          case "L":
+            p.lineTo(x = sc.nextFloat(), y = sc.nextFloat());
+            break;
+          case "H":
+            p.lineTo(x = sc.nextFloat(), y);
+            break;
+          case "V":
+            p.lineTo(x, y = sc.nextFloat());
+            break;
+          case "Q":
+            p.quadTo(sc.nextFloat(), sc.nextFloat(), x = sc.nextFloat(), y = sc.nextFloat());
+            break;
+          case "Z":
+            p.close();
+            break;
+        }
+      }
+    }
+    return p;
+  }
+
+  public void draw(Canvas c) {
+    Rect r = getBounds();
+    c.save();
+    c.translate(r.left, r.top);
+    c.scale(r.width() / 24f, r.height() / 24f);
+    if (name.equals("Redo") || name.equals("Next")) c.scale(-1, 1, 12, 12);
+    c.drawPath(path, ink);
+    c.restore();
+  }
+
+  public void setAlpha(int a) {
+    ink.setAlpha(a);
+    invalidateSelf();
+  }
+
+  public void setColorFilter(ColorFilter f) {
+    ink.setColorFilter(f);
+    invalidateSelf();
+  }
+
+  public int getOpacity() {
+    return PixelFormat.TRANSLUCENT;
+  }
+}

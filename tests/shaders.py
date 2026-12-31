@@ -1,0 +1,43 @@
+import os,re,ast,ctypes as ct,pathlib
+os.environ.update(PYOPENGL_PLATFORM="egl",EGL_PLATFORM="surfaceless")
+from OpenGL.EGL import *
+from OpenGL.GL import *
+from OpenGL.GL.shaders import compileShader,compileProgram
+display=eglGetDisplay(EGL_DEFAULT_DISPLAY)
+eglInitialize(display,None,None)
+eglBindAPI(EGL_OPENGL_ES_API)
+spec=(EGLint*9)(EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_NONE)
+configs=(EGLConfig*1)()
+count=EGLint()
+eglChooseConfig(display,spec,configs,1,count)
+ctx=eglCreateContext(display,configs[0],EGL_NO_CONTEXT,(EGLint*3)(EGL_CONTEXT_CLIENT_VERSION,2,EGL_NONE))
+surface=eglCreatePbufferSurface(display,configs[0],(EGLint*5)(EGL_WIDTH,4,EGL_HEIGHT,4,EGL_NONE))
+eglMakeCurrent(display,surface,surface,ctx)
+print(glGetString(GL_VERSION))
+src=pathlib.Path('app/src/main/java/studio/pulse/SurfaceExport.java').read_text()
+def shader(name):
+ return ''.join(ast.literal_eval(s) for s in re.findall(r'"(?:[^"\\]|\\.)*"',re.search(name+r'\s*=\s*(.*?);\s*\n',src,re.S)[1]))
+v=shader('VERTEX')
+f=shader('FRAGMENT')
+def link(f):
+ p=compileProgram(compileShader(v,GL_VERTEX_SHADER),compileShader(f,GL_FRAGMENT_SHADER),validate=False)
+ glUseProgram(p)
+ return p
+p=link(f);print("OES shader linked",p)
+p=link(f.split('\n')[-1].replace('samplerExternalOES','sampler2D'))
+u=lambda s:glGetUniformLocation(p,s)
+glUniform1i(u('movie'),0);glUniform1i(u('caption'),1)
+glUniformMatrix4fv(u('st'),1,False,(ct.c_float*16)(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1))
+buf=(ct.c_float*8)(-1,-1,1,-1,-1,1,1,1)
+attr=glGetAttribLocation(p,'p')
+glVertexAttribPointer(attr,2,GL_FLOAT,False,0,buf);glEnableVertexAttribArray(attr)
+for i,pixel in enumerate([(10,25,40,255),(100,80,40,255)]):
+ glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,int(glGenTextures(1)))
+ glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST)
+ glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bytes(pixel))
+for mode,want in enumerate([(10,25,40),(100,80,40),(245,230,215)]):
+ glUniform1i(u('mode'),mode)
+ glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+ rgb=tuple(glReadPixels(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE)[:3])
+ print(mode,rgb)
+ assert all(abs(a-b)<=1 for a,b in zip(want,rgb))

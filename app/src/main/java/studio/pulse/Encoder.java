@@ -45,7 +45,23 @@ class Encoder {
     void report(String phase, long done, long total);
   }
 
-  static Uri write(Editor e, int preset, Progress progress, boolean[] hasAudio) throws Exception {
+  static Uri write(
+      Editor e, int preset, Progress progress, boolean[] hasAudio, boolean compatibility)
+      throws Exception {
+    if (!compatibility && e.tracks.video.uri == null) {
+      try {
+        return render(e, preset, progress, hasAudio, true);
+      } catch (Exception failure) {
+        if (e.cancel) throw failure;
+        android.util.Log.w("Kutlo", "GPU export failed, switching to compatibility", failure);
+        progress.report("Retrying in compatibility mode…", 0, 0);
+      }
+    }
+    return render(e, preset, progress, hasAudio, false);
+  }
+
+  static Uri render(Editor e, int preset, Progress progress, boolean[] hasAudio, boolean fast)
+      throws Exception {
     progress.report("Opening source video…", 0, 0);
     ContentResolver cr = e.getContentResolver();
     ContentValues cv = new ContentValues();
@@ -61,8 +77,9 @@ class Encoder {
     MediaExtractor audio = new MediaExtractor();
     try (ParcelFileDescriptor fd = cr.openFileDescriptor(dest, "rw");
         MediaMetadataRetriever src = new MediaMetadataRetriever();
-        MediaMetadataRetriever pip = new MediaMetadataRetriever()) {
-      src.setDataSource(e, e.uri);
+        MediaMetadataRetriever pip = new MediaMetadataRetriever();
+        SurfaceExport gpu = fast ? new SurfaceExport(e) : null) {
+      if (!fast) src.setDataSource(e, e.uri);
       Tracks.Layer video = e.tracks.video, music = e.tracks.music;
       if (video.uri != null) pip.setDataSource(e, video.uri);
       audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
@@ -77,13 +94,18 @@ class Encoder {
       int w = Math.max(16, Math.round(e.vw * scale / 8) * 8),
           h = Math.max(16, Math.round(e.vh * scale / 8) * 8);
       MediaFormat fmt = MediaFormat.createVideoFormat("video/avc", w, h);
-      fmt.setInteger("color-format", MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+      fmt.setInteger(
+          "color-format",
+          fast
+              ? MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+              : MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
       fmt.setInteger("bitrate", preset == 0 ? 5000000 : preset == 1 ? 10000000 : 16000000);
       fmt.setInteger("frame-rate", fps);
       fmt.setInteger("i-frame-interval", 1);
       progress.report("Starting H.264 encoder…", 0, 0);
       codec = MediaCodec.createEncoderByType("video/avc");
       codec.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+      if (fast) gpu.start(codec, w, h);
       codec.start();
       mux = new MediaMuxer(fd.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
       int at = -1, vt = -1;
@@ -102,11 +124,11 @@ class Encoder {
       }
       ByteBuffer sound = ByteBuffer.allocateDirect(262144);
       MediaCodec.BufferInfo info = new MediaCodec.BufferInfo(), ai = new MediaCodec.BufferInfo();
-      Bitmap frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-      Canvas c = new Canvas(frame);
+      Bitmap frame = fast ? null : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+      Canvas c = fast ? null : new Canvas(frame);
       Paint paint = new Paint(3);
       Rect rect = new Rect(0, 0, w, h);
-      int[] pixels = new int[w * h];
+      int[] pixels = fast ? null : new int[w * h];
       byte[] line = new byte[w];
       boolean sent = false;
       long n = 0;
@@ -114,56 +136,63 @@ class Encoder {
       long frameCount = TrackTime.frameCount(end - start, fps), lastUpdate = 0;
       progress.report("Reading frame 1 of " + frameCount + "…", 0, 0);
       Bitmap inverted = null;
-      try (Frames frames = new Frames(e, src, w, h)) {
+      boolean draining = false;
+      try (Frames frames = fast ? null : new Frames(e, src, w, h)) {
         while (!e.cancel) {
           if (++stalls > 1500) throw new IOException("Encoder stalled");
-          int id = sent ? -1 : codec.dequeueInputBuffer(5000);
+          int id = sent || draining ? -1 : fast ? 0 : codec.dequeueInputBuffer(5000);
           if (id >= 0) {
             stalls = 0;
             long pts = n * 1000000 / fps, t = start + pts;
             if (t >= end) {
-              codec.queueInputBuffer(id, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+              if (fast) codec.signalEndOfInputStream();
+              else codec.queueInputBuffer(id, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
               sent = true;
             } else {
-              Bitmap b = frames.get(t);
-              if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
-              c.drawBitmap(b, null, rect, paint);
-              frames.release(b);
-              int ms = (int) (t / 1000);
-              if (video.uri != null && video.visible(ms)) {
-                Rect box = e.tracks.rect(w, h);
-                Bitmap extra =
-                    pip.getScaledFrameAtTime(
-                        TrackTime.source(ms - video.start, video.length, e.tracks.looks.speed)
-                            * 1000L,
-                        MediaMetadataRetriever.OPTION_CLOSEST,
-                        box.width(),
-                        box.height());
-                if (extra == null) throw new IOException("Overlay frame unavailable");
-                e.tracks.looks.draw(c, extra, box, ms);
-                extra.recycle();
+              if (fast) gpu.draw(t, pts);
+              else {
+                Bitmap b = frames.get(t);
+                if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
+                c.drawBitmap(b, null, rect, paint);
+                frames.release(b);
+                int ms = (int) (t / 1000);
+                if (video.uri != null && video.visible(ms)) {
+                  Rect box = e.tracks.rect(w, h);
+                  Bitmap extra =
+                      pip.getScaledFrameAtTime(
+                          TrackTime.source(ms - video.start, video.length, e.tracks.looks.speed)
+                              * 1000L,
+                          MediaMetadataRetriever.OPTION_CLOSEST,
+                          box.width(),
+                          box.height());
+                  if (extra == null) throw new IOException("Overlay frame unavailable");
+                  e.tracks.looks.draw(c, extra, box, ms);
+                  extra.recycle();
+                }
+                Bitmap source = null;
+                if (Art.inverted(e.cues, ms)) {
+                  if (inverted == null)
+                    inverted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                  new Canvas(inverted).drawBitmap(frame, 0, 0, null);
+                  source = inverted;
+                }
+                Art.draw(c, e.cues, ms, source);
+                frame.getPixels(pixels, 0, w, 0, 0, w, h);
+                Image im = codec.getInputImage(id);
+                if (im == null) throw new IOException("Unsupported encoder");
+                fill(im, pixels, w, h, line);
+                codec.queueInputBuffer(id, 0, w * h * 3 / 2, pts, 0);
               }
-              Bitmap source = null;
-              if (Art.inverted(e.cues, ms)) {
-                if (inverted == null) inverted = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                new Canvas(inverted).drawBitmap(frame, 0, 0, null);
-                source = inverted;
-              }
-              Art.draw(c, e.cues, ms, source);
-              frame.getPixels(pixels, 0, w, 0, 0, w, h);
-              Image im = codec.getInputImage(id);
-              if (im == null) throw new IOException("Unsupported encoder");
-              fill(im, pixels, w, h, line);
-              codec.queueInputBuffer(id, 0, w * h * 3 / 2, pts, 0);
               n++;
               long now = SystemClock.elapsedRealtime();
               if (n == 1 || n == frameCount || now - lastUpdate >= 120) {
-                progress.report("Rendering", n, frameCount);
+                progress.report(fast ? "GPU" : "Compatibility", n, frameCount);
                 lastUpdate = now;
               }
             }
           }
-          int k = codec.dequeueOutputBuffer(info, sent || id < 0 ? 5000 : 0);
+          int k = codec.dequeueOutputBuffer(info, sent || (!fast && id < 0) ? 5000 : 0);
+          draining = fast && k != MediaCodec.INFO_TRY_AGAIN_LATER;
           if (k == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             vt = mux.addTrack(codec.getOutputFormat());
             mux.start();
