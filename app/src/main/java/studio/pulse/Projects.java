@@ -95,81 +95,130 @@ final class Projects extends ScrollView {
     int version = ++generation;
     list.removeAllViews();
     LinearLayout brand = e.row();
-    list.addView(brand);
+    list.addView(brand, -1, e.d(46));
     ImageView icon = new ImageView(e);
     icon.setImageResource(getResources().getIdentifier("icon", "drawable", e.getPackageName()));
-    brand.addView(icon, e.d(46), e.d(46));
-    brand.addView(text("  Kutlo", 26, -1));
+    icon.setBackground(card(bg));
+    icon.setClipToOutline(true);
+    brand.addView(icon, e.d(40), e.d(40));
+    TextView wordmark = text(" Kutlo", 24, -1);
+    wordmark.setLetterSpacing(-.04f);
+    brand.addView(wordmark);
     e.flex(brand, new View(e));
-
-    brand.addView(text("BETA   0.7", 12, mint));
+    TextView beta = text("BETA  0.8", 11, 0xffb1b5bc);
+    beta.setLetterSpacing(.08f);
+    brand.addView(beta);
     space(22);
-    LinearLayout create = e.row();
+    LinearLayout actions = e.row();
+    list.addView(actions, -1, e.d(62));
+    TextView create = e.button(actions, "New project", e::pick);
     create.setBackground(card(mint));
-    create.setPadding(e.d(20), 0, e.d(20), 0);
-    create.addView(text("New project", 18, bg));
-    e.flex(create, new View(e));
-    create.addView(text("+", 30, bg));
-    create.setOnClickListener(
-        v -> {
-          if (!e.busy) e.pick();
-        });
-    list.addView(create, -1, e.d(68));
-    space(10);
-    LinearLayout combine = e.row();
+    create.setTextColor(bg);
+    create.setTextSize(16);
+    create.setCompoundDrawables(new Glyph("Add", bg, e.d(22)), null, null, null);
+    create.setPadding(e.d(14), 0, e.d(14), 0);
+    create.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1.3f));
+    actions.addView(new View(e), e.d(10), 1);
+    TextView combine = e.button(actions, "Join clips", e.sequence::pick);
     combine.setBackground(card(panel));
-    combine.setPadding(e.d(20), 0, e.d(20), 0);
-    combine.addView(text("Join clips", 16, -1));
-    e.flex(combine, new View(e));
-    combine.addView(text("›", 30, mint));
-    combine.setOnClickListener(
-        v -> {
-          if (!e.busy) e.sequence.pick();
-        });
-    list.addView(combine, -1, e.d(60));
-    space(24);
+    combine.setCompoundDrawables(new Glyph("Join", -1, e.d(20)), null, null, null);
+    combine.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+    for (TextView v : new TextView[] {combine, create}) {
+      v.setSingleLine();
+      v.setCompoundDrawablePadding(e.d(5));
+      v.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, 2);
+    }
+    space(30);
     ArrayList<String> items = ids();
-    list.addView(text("Your projects", 21, -1));
-    space(15);
+    LinearLayout header = e.row();
+    list.addView(header, -1, e.d(48));
+    TextView heading = text("Projects", 22, -1);
+    header.addView(heading);
+    e.flex(header, new View(e));
+    boolean grid = index.getBoolean("grid", true);
+    TextView mode =
+        e.button(
+            header,
+            "",
+            () -> {
+              index.edit().putBoolean("grid", !grid).apply();
+              showHome();
+            });
+    e.icon(mode, grid ? "List" : "Grid", 0xffc7cbd0);
+    mode.setContentDescription(grid ? "List view" : "Grid view");
+    space(8);
     if (items.isEmpty()) {
-      list.addView(text("Choose a video to start your first edit.", 15, 0xffb1b5bc));
+      LinearLayout empty = new LinearLayout(e);
+      empty.setOrientation(1);
+      empty.setGravity(17);
+      empty.setBackground(card(0xff191b1d));
+      empty.setOnClickListener(
+          v -> {
+            if (!e.busy) e.pick();
+          });
+      TextView start = text("Choose your first video", 16, -1);
+      start.setCompoundDrawables(null, new Glyph("Video", mint, e.d(32)), null, null);
+      start.setCompoundDrawablePadding(e.d(14));
+      start.setGravity(17);
+      empty.addView(start);
+      list.addView(empty, -1, e.d(172));
       return;
     }
+    int columns = grid ? (getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2) : 1;
+    int height =
+        grid ? Math.min(206, (getResources().getConfiguration().screenWidthDp - 48) / columns) : 78;
+    LinearLayout line = null;
+    int col = 0;
     for (String id : items) {
       SharedPreferences p = store(id);
       String path = p.getString("uri", null);
       if (path == null) continue;
-      LinearLayout tile = e.row();
-      tile.setBackground(card(panel));
-      tile.setPadding(e.d(10), e.d(10), 0, e.d(10));
-      list.addView(tile, -1, e.d(96));
+      if (col == 0) {
+        line = e.row();
+        list.addView(line, -1, e.d(height + (grid ? 58 : 14)));
+        space(grid ? 10 : 4);
+      }
+      LinearLayout tile = new LinearLayout(e);
+      tile.setOrientation(grid ? 1 : 0);
+      tile.setGravity(Gravity.CENTER_VERTICAL);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+      lp.setMargins(col == 0 ? 0 : e.d(6), 0, col == columns - 1 ? 0 : e.d(6), 0);
+      line.addView(tile, lp);
+      col = (col + 1) % columns;
+      FrameLayout cover = new FrameLayout(e);
+      cover.setBackground(card(panel));
+      cover.setClipToOutline(true);
+      tile.addView(cover, grid ? -1 : e.d(90), e.d(height));
       ImageView thumb = new ImageView(e);
       thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      thumb.setBackground(card(0xff121315));
-      thumb.setClipToOutline(true);
-      tile.addView(thumb, e.d(68), e.d(76));
-      LinearLayout detail = new LinearLayout(e);
-      detail.setOrientation(1);
-      detail.setGravity(Gravity.CENTER_VERTICAL);
-      detail.setPadding(e.d(14), 0, 0, 0);
-      e.flex(tile, detail);
-      TextView name = text(p.getString("name", "Untitled"), 17, -1);
+      cover.addView(thumb);
+      int seconds = Math.max(0, p.getInt("out", 0) - p.getInt("in", 0)) / 1000;
+      TextView length =
+          text(String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60), 11, -1);
+      length.setBackground(card(0xc0101012));
+      length.setPadding(e.d(7), e.d(3), e.d(7), e.d(3));
+      FrameLayout.LayoutParams tag =
+          new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+      tag.setMargins(0, 0, e.d(8), e.d(8));
+      cover.addView(length, tag);
+      LinearLayout detail = e.row();
+      if (grid) tile.addView(detail, -1, e.d(52));
+      else {
+        detail.setPadding(e.d(12), 0, 0, 0);
+        e.flex(tile, detail);
+      }
+      TextView name = text(p.getString("name", "Untitled"), 15, -1);
+      name.setGravity(Gravity.CENTER_VERTICAL);
       name.setSingleLine();
       name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      detail.addView(name);
-      detail.addView(
-          text(
-              e.time(p.getInt("out", 0) - p.getInt("in", 0))
-                  + "    ·    "
-                  + (p.contains("pip") ? "2 videos" : "1 video"),
-              13,
-              0xffb1b5bc));
+      e.flex(detail, name);
+      TextView menu = e.button(detail, "", () -> menu(id));
+      e.icon(menu, "More", 0xffc3c6cd);
+      menu.setContentDescription("Options for " + name.getText());
       tile.setOnClickListener(
           v -> {
             if (!e.busy) e.open(Uri.parse(path), true, id);
           });
-      e.button(tile, "•••", () -> menu(id)).setContentDescription("Project options");
-      space(10);
       worker.execute(
           () -> {
             if (version != generation) return;
@@ -179,15 +228,19 @@ final class Projects extends ScrollView {
                   r.getScaledFrameAtTime(
                       p.getInt("in", 0) * 1000L,
                       MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                      240,
-                      240);
-              thumb.post(
+                      480,
+                      480);
+              e.runOnUiThread(
                   () -> {
                     if (version == generation) thumb.setImageBitmap(b);
                   });
             } catch (Exception ignored) {
             }
           });
+    }
+    while (col > 0 && col < columns) {
+      line.addView(new View(e), new LinearLayout.LayoutParams(0, -1, 1));
+      col++;
     }
   }
 

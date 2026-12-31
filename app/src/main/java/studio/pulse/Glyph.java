@@ -13,6 +13,36 @@ final class Glyph extends Drawable {
     name = n;
     String s;
     switch (n) {
+      case "Join":
+        s = "M2 5H10V19H2ZM14 5H22V19H14Z";
+        break;
+      case "Video":
+        s = "M3 5H21V19H3ZM10 9L15 12L10 15Z";
+        break;
+      case "Expand":
+        s = "M3 9V4H9M15 4H21V9M21 15V20H15M9 20H3V15";
+        break;
+      case "Collapse":
+        s = "M9 4V9H3M21 9H15V4M15 20V15H21M3 15H9V20";
+        break;
+      case "Grid":
+        s = "M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z";
+        break;
+      case "List":
+        s = "M4 5H20M4 12H20M4 19H20";
+        break;
+      case "Done":
+        s = "M4 12L10 18L21 6";
+        break;
+      case "Close":
+        s = "M6 6L18 18M6 18L18 6";
+        break;
+      case "Raise":
+        s = "M6 14L12 8L18 14";
+        break;
+      case "Lower":
+        s = "M6 10L12 16L18 10";
+        break;
       case "Back":
         s = "M15 5 L8 12 L15 19";
         break;

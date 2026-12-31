@@ -19,7 +19,7 @@ public class Editor extends Activity {
   TextureView texture;
   View overlay;
   Timeline timeline;
-  TextView clock, play, label;
+  TextView clock, play;
   MediaPlayer player;
   Surface surface;
   Uri uri;
@@ -70,6 +70,11 @@ public class Editor extends Activity {
             new android.graphics.drawable.InsetDrawable(new Glyph(name, color, d(22)), d(12)),
             null));
     v.setLayoutParams(new LinearLayout.LayoutParams(d(46), d(46)));
+    if (name.equals("Beat") || name.equals("Collapse") || name.equals("Expand")) {
+      v.setBackgroundResource(android.R.drawable.list_selector_background);
+      v.setGravity(17);
+      v.setCompoundDrawables(null, new Glyph(name, color, d(21)), null, null);
+    }
   }
 
   void accent(TextView v) {
@@ -110,7 +115,15 @@ public class Editor extends Activity {
         });
     LinearLayout top = row();
     root.addView(top, -1, d(52));
-    TextView title = heading = button(top, "‹  Kutlo", projects::showHome);
+    TextView title =
+        heading =
+            button(
+                top,
+                "Kutlo",
+                () -> {
+                  if (wide) expandPreview();
+                  projects.showHome();
+                });
     title.setSingleLine();
     title.setEllipsize(android.text.TextUtils.TruncateAt.END);
     title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -118,8 +131,9 @@ public class Editor extends Activity {
     title.setContentDescription("Back to projects");
     title.setCompoundDrawables(new Glyph("Back", mint, d(21)), null, null, null);
     title.setCompoundDrawablePadding(d(5));
-    title.setPadding(0, 0, 0, 0);
-    title.setLetterSpacing(.01f);
+    title.setPadding(d(4), 0, 0, 0);
+    title.setLetterSpacing(0);
+    title.setTextSize(16);
     title.setTextColor(-1);
 
     undo = button(top, "↶", () -> history(true));
@@ -139,7 +153,7 @@ public class Editor extends Activity {
     exportAction.setLayoutParams(new LinearLayout.LayoutParams(-2, d(38)));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-    stage.setBackgroundColor(0xff0a0a0b);
+    stage.setBackgroundColor(0xff070708);
     LinearLayout intro = new LinearLayout(this);
     intro.setOrientation(1);
     intro.setGravity(17);
@@ -163,93 +177,79 @@ public class Editor extends Activity {
         };
     overlay.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     frame.addView(overlay);
-    overlay.setOnTouchListener(
-        (v, e) -> {
-          if (busy || selected == null) return false;
-          pause();
-          float x = Math.max(0, Math.min(1, e.getX() / v.getWidth())),
-              y = Math.max(0, Math.min(1, e.getY() / v.getHeight()));
-          if (selected.keys.containsKey(pos)) {
-            float[] key = selected.keys.get(pos);
-            key[0] = x;
-            key[1] = y;
-          } else if (tail) {
-            selected.x2 = x;
-            selected.y2 = y;
-            selected.motion = true;
-          } else {
-            selected.x = x;
-            selected.y = y;
-          }
-          overlay.invalidate();
-          if (e.getAction() == 1) save();
-          return true;
-        });
+    overlay.setOnTouchListener(new Transform());
     stage.addOnLayoutChangeListener((v, a, b1, c, f, g, h, i, j) -> fit());
     LinearLayout bar = row();
-    root.addView(bar, -1, d(48));
-    TextView back =
-        button(
-            bar,
-            "◀",
-            () -> {
-              pause();
-              seek(pos - 33);
-            });
-    icon(back, "Previous", -1);
-    back.setContentDescription("Back 33 milliseconds");
-    play = button(bar, "Play", this::toggle);
-    icon(play, "Play", mint);
-    TextView forward =
-        button(
-            bar,
-            "▶",
-            () -> {
-              pause();
-              seek(pos + 33);
-            });
-    icon(forward, "Next", -1);
-    forward.setContentDescription("Forward 33 milliseconds");
+    root.addView(bar, -1, d(52));
     clock =
         button(
             bar,
-            "00:00.0",
+            "00:00.000",
             () -> {
               pause();
               seek(in);
             });
     clock.setTypeface(Typeface.MONOSPACE);
-    clock.setPadding(0, 0, 0, 0);
+    clock.setTextSize(12);
+    clock.setTextColor(0xffeef0f3);
+    clock.setPadding(d(5), 0, 0, 0);
+    clock.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     clock.setSingleLine();
-    clock.setAutoSizeTextTypeUniformWithConfiguration(
-        9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    clock.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, 2);
     clock.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
-    TextView beat = button(bar, "Beat", this::beat);
-    beat.setTextColor(0xffffb58e);
-    beat.setCompoundDrawables(new Glyph("Beat", 0xffffb58e, d(19)), null, null, null);
-    beat.setCompoundDrawablePadding(d(5));
+    TextView back =
+        button(
+            bar,
+            "",
+            () -> {
+              pause();
+              seek(pos - 33);
+            });
+    icon(back, "Previous", 0xffcdd1d6);
+    back.setContentDescription("Back 33 milliseconds");
+    play = button(bar, "", this::toggle);
+    icon(play, "Play", mint);
+    TextView forward =
+        button(
+            bar,
+            "",
+            () -> {
+              pause();
+              seek(pos + 33);
+            });
+    icon(forward, "Next", 0xffcdd1d6);
+    forward.setContentDescription("Forward 33 milliseconds");
+    LinearLayout right = row();
+    right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    flex(bar, right);
+    TextView beat = button(right, "", this::beat);
+    icon(beat, "Beat", 0xffffb58e);
+    beat.setContentDescription("Add or remove beat");
+    expand = button(right, "", this::expandPreview);
+    icon(expand, "Expand", -1);
+    for (TextView v : new TextView[] {beat, expand})
+      v.setLayoutParams(new LinearLayout.LayoutParams(0, d(46), 1));
+    right.setWeightSum(2);
     timeline = new Timeline();
-    root.addView(
-        timeline, -1, d(getResources().getConfiguration().screenHeightDp < 670 ? 132 : 182));
-    LinearLayout info = row();
-    root.addView(info, -1, d(48));
-    label = button(info, "Video", this::layers);
-    label.setSingleLine();
-    label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    label.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
-    label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    icon(button(info, "Layers", this::layers), "Layers", -1);
-    TextView add = button(info, "+", this::addLayer);
-    add.setContentDescription("Add layer");
-    add.setTextSize(25);
-    accent(add);
-    add.setLayoutParams(new LinearLayout.LayoutParams(d(38), d(38)));
-    add.setPadding(0, 0, 0, 0);
+    int height = getResources().getConfiguration().screenHeightDp;
+    root.addView(timeline, -1, d(Math.max(132, Math.min(268, height * .275f))));
     dock = row();
-    root.addView(dock, -1, d(67));
-    dock.setBackgroundColor(panel);
+    root.addView(dock, -1, d(76));
+    dock.setBackgroundColor(0xff191a1d);
     rebuildDock();
     projects.showHome();
+  }
+
+  TextView expand;
+  boolean wide;
+
+  void expandPreview() {
+    wide = !wide;
+    overlay.invalidate();
+    timeline.setVisibility(wide ? View.GONE : View.VISIBLE);
+    dock.setVisibility(wide ? View.GONE : View.VISIBLE);
+    icon(expand, wide ? "Collapse" : "Expand", -1);
+    expand.setLayoutParams(new LinearLayout.LayoutParams(0, d(46), 1));
   }
 
   final Sequence sequence = new Sequence(this);
@@ -372,6 +372,16 @@ public class Editor extends Activity {
   @Override
   public void onBackPressed() {
     if (busy) return;
+    if (wide) {
+      expandPreview();
+      return;
+    }
+    if (projects.getVisibility() != View.VISIBLE && selected != null) {
+      selected = null;
+      tail = false;
+      update();
+      return;
+    }
     if (projects.getVisibility() != View.VISIBLE) projects.showHome();
     else super.onBackPressed();
   }
@@ -379,9 +389,159 @@ public class Editor extends Activity {
   Tracks tracks;
   Bitmap snapshot, inset;
 
+  // Geometry is in video coordinates. Selection guides never enter the export canvas.
+  RectF boundsFor(Cue q) {
+    float w = overlay.getWidth(), h = overlay.getHeight();
+    float[] p = q.pose(pos);
+    float x = p[0] * w, y = p[1] * h;
+    Paint paint = new Paint(3);
+    paint.setTypeface(Art.fonts.getOrDefault(q.font, Art.normal));
+    paint.setLetterSpacing(q.spacing / 100f);
+    paint.setTextSize(w * q.size / 100f);
+    float max = 1;
+    for (String line : q.line.split("\n")) max = Math.max(max, paint.measureText(line));
+    paint.setTextSize(paint.getTextSize() * Math.min(1, w * .94f / max));
+    String[] shown = q.at(pos).split("\n");
+    float width = 0;
+    for (String line : shown) width = Math.max(width, paint.measureText(line));
+    float hw = width * p[2] / 200 + d(6),
+        hh = shown.length * paint.getTextSize() * 1.04f * p[2] / 200 + d(5);
+    return new RectF(x - hw, y - hh, x + hw, y + hh);
+  }
+
+  boolean hit(Cue q, float x, float y) {
+    if (q.at(pos).isEmpty()) return false;
+    RectF b = boundsFor(q);
+    float[] point = {x, y};
+    Matrix m = new Matrix();
+    m.setRotate(-q.pose(pos)[3], b.centerX(), b.centerY());
+    m.mapPoints(point);
+    b.inset(-d(8), -d(8));
+    return b.contains(point[0], point[1]);
+  }
+
+  boolean manipulating;
+
+  void guides(Canvas c) {
+    if (wide
+        || !ready
+        || busy
+        || draft != null
+        || selected == null
+        || selected.take != null
+        || player.isPlaying()
+        || selected.at(pos).isEmpty()) return;
+    Paint p = new Paint(3);
+    p.setColor(mint);
+    p.setStrokeWidth(Math.max(1, d(1)));
+    RectF b = boundsFor(selected);
+    if (manipulating) {
+      if (Math.abs(b.centerX() - c.getWidth() / 2f) < 1)
+        c.drawLine(b.centerX(), 0, b.centerX(), c.getHeight(), p);
+      if (Math.abs(b.centerY() - c.getHeight() / 2f) < 1)
+        c.drawLine(0, b.centerY(), c.getWidth(), b.centerY(), p);
+    }
+    c.save();
+    c.rotate(selected.pose(pos)[3], b.centerX(), b.centerY());
+    p.setStyle(Paint.Style.STROKE);
+    p.setAlpha(195);
+    c.drawRoundRect(b, d(3), d(3), p);
+    p.setStyle(Paint.Style.FILL);
+    p.setAlpha(255);
+    c.drawCircle(b.left, b.centerY(), d(3), p);
+    c.drawCircle(b.right, b.centerY(), d(3), p);
+    c.restore();
+  }
+
+  final class Transform implements View.OnTouchListener {
+    Cue q;
+    float ax, ay, x, y, dist;
+    int size, t;
+    boolean pinching, dragging;
+    float[] key;
+
+    float snap(float n, int span) {
+      return Math.max(0, Math.min(1, Math.abs(n - .5f) * span < d(5) ? .5f : n));
+    }
+
+    public boolean onTouch(View v, MotionEvent event) {
+      if (!ready || busy || wide) return false;
+      int a = event.getActionMasked();
+      if (a == MotionEvent.ACTION_DOWN) {
+        pause();
+        ax = event.getX();
+        ay = event.getY();
+        q = null;
+        for (int i = cues.size() - 1; i >= 0; i--)
+          if (hit(cues.get(i), ax, ay)) {
+            q = cues.get(i);
+            break;
+          }
+        if (q != null && q != selected) {
+          selected = q;
+          tail = false;
+          update();
+        }
+        if (q == null) q = selected;
+        if (q == null) return true;
+        t = pos;
+        key = q.keys.get(t);
+        size = q.size;
+        pinching = dragging = false;
+        dist = 0;
+        x = key != null ? key[0] : tail ? q.x2 : q.x;
+        y = key != null ? key[1] : tail ? q.y2 : q.y;
+        return true;
+      }
+      if (q == null || q != selected) return true;
+      if (event.getPointerCount() == 2) {
+        float span =
+            (float) Math.hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1));
+        if (dist == 0) {
+          dist = Math.max(1, span);
+          pinching = true;
+        }
+        q.size = Math.max(3, Math.min(26, Math.round(size * span / dist)));
+        manipulating = true;
+        overlay.invalidate();
+      } else if (a == MotionEvent.ACTION_MOVE && !pinching) {
+        float dx = event.getX() - ax, dy = event.getY() - ay;
+        if (!dragging && Math.hypot(dx, dy) < d(4)) return true;
+        manipulating = dragging = true;
+        float nx = snap(x + dx / v.getWidth(), v.getWidth()),
+            ny = snap(y + dy / v.getHeight(), v.getHeight());
+        if (key != null) {
+          key[0] = nx;
+          key[1] = ny;
+        } else if (tail) {
+          q.x2 = nx;
+          q.y2 = ny;
+          q.motion = true;
+        } else {
+          q.x = nx;
+          q.y = ny;
+        }
+        overlay.invalidate();
+      }
+      if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+        if (manipulating) save();
+        manipulating = false;
+        q = null;
+        overlay.invalidate();
+      }
+      return true;
+    }
+  }
+
   void preview(Canvas c) {
     Bitmap source = null;
-    if (Art.inverted(cues, pos) && texture.isAvailable()) {
+    ArrayList<Cue> preview = cues;
+    if (draft != null) {
+      preview = new ArrayList<>(cues);
+      if (editing == null) preview.add(draft);
+      else preview.set(cues.indexOf(editing), draft);
+    }
+    if (Art.inverted(preview, pos) && texture.isAvailable()) {
       int w = c.getWidth(), h = c.getHeight();
       if (snapshot == null || snapshot.getWidth() != w || snapshot.getHeight() != h)
         snapshot = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -394,7 +554,8 @@ public class Editor extends Activity {
           tracks.looks.draw(new Canvas(source), inset, r, pos);
       }
     }
-    Art.draw(c, cues, pos, source);
+    Art.draw(c, preview, pos, source);
+    guides(c);
   }
 
   void saveMedia() {
@@ -738,6 +899,7 @@ public class Editor extends Activity {
             player = m;
             uri = u;
             duration = out = m.getDuration();
+            timeline.loadStrip();
             in = pos = 0;
             vw = Math.max(1, m.getVideoWidth());
             vh = Math.max(1, m.getVideoHeight());
@@ -773,7 +935,7 @@ public class Editor extends Activity {
                   }
 
                   public void onSurfaceTextureUpdated(SurfaceTexture s) {
-                    if (Art.inverted(cues, pos)) overlay.invalidate();
+                    if (draft != null || Art.inverted(cues, pos)) overlay.invalidate();
                   }
 
                   public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {}
@@ -818,6 +980,7 @@ public class Editor extends Activity {
     if (ready && player.isPlaying()) player.pause();
     if (ready) tracks.sync(false, false);
     icon(play, "Play", mint);
+    overlay.invalidate();
   }
 
   void seek(int t) {
@@ -842,6 +1005,7 @@ public class Editor extends Activity {
     player.start();
     tracks.sync(true, true);
     icon(play, "Pause", mint);
+    overlay.invalidate();
     root.removeCallbacks(tick);
     root.postDelayed(tick, 42);
   }
@@ -873,11 +1037,6 @@ public class Editor extends Activity {
       rebuildDock();
       timeline.focus();
     }
-    label.setTextColor(selected == null ? mint : 0xffd2c1f5);
-    label.setText(
-        selected == null
-            ? "Video  ·  " + time(out - in)
-            : (tail ? "◆ End  " : "◆ Start  ") + selected.line);
     overlay.invalidate();
     timeline.invalidate();
   }
@@ -916,24 +1075,140 @@ public class Editor extends Activity {
     toast("Drag the text to set its " + (last ? "end" : "start") + " position.");
   }
 
+  Dialog sheet(String title, LinearLayout content) {
+    Dialog dialog = new Dialog(this);
+    LinearLayout body = new LinearLayout(this);
+    body.setOrientation(1);
+    body.setPadding(d(16), d(6), d(16), d(14));
+    GradientDrawable bgSheet = new GradientDrawable();
+    bgSheet.setColor(0xff202124);
+    float r = d(21);
+    bgSheet.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+    body.setBackground(bgSheet);
+    LinearLayout header = row();
+    body.addView(header, -1, d(48));
+    TextView h = new TextView(this);
+    h.setText(title);
+    h.setTextSize(17);
+    h.setTextColor(-1);
+    h.setTypeface(Typeface.DEFAULT_BOLD);
+    h.setGravity(Gravity.CENTER_VERTICAL);
+    flex(header, h);
+    icon(button(header, "", dialog::dismiss), "Close", -1);
+    ScrollView scrolling = new ScrollView(this);
+    scrolling.addView(content);
+    body.addView(scrolling, new LinearLayout.LayoutParams(-1, -2, 1));
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    dialog.setContentView(body);
+    Window w = dialog.getWindow();
+    w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    w.setGravity(Gravity.BOTTOM);
+    w.setDimAmount(.1f);
+    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    dialog.setOnShowListener(
+        a -> {
+          w.setLayout(-1, -2);
+        });
+    body.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          v.setPadding(
+              d(16) + i.getSystemWindowInsetLeft(),
+              d(6),
+              d(16) + i.getSystemWindowInsetRight(),
+              d(12) + Math.min(i.getStableInsetBottom(), i.getSystemWindowInsetBottom()));
+          return i;
+        });
+    return dialog;
+  }
+
   void layers() {
     pause();
-    String[] names = new String[cues.size() + 1];
-    names[0] = "Video trim";
-    for (int i = 1; i < names.length; i++)
-      names[i] = time(cues.get(i - 1).start) + "   " + cues.get(i - 1).line;
-    new AlertDialog.Builder(this)
-        .setTitle("Layers")
-        .setItems(
-            names,
-            (a, i) -> {
-              selected = i == 0 ? null : cues.get(i - 1);
+    LinearLayout items = new LinearLayout(this);
+    items.setOrientation(1);
+    Dialog dialog = sheet("Layers", items);
+    for (int idx = cues.size() - 1; idx >= 0; idx--) {
+      Cue q = cues.get(idx);
+      int i = idx;
+      LinearLayout item = row();
+      items.addView(item, -1, d(54));
+      TextView pick =
+          button(
+              item,
+              q.line,
+              () -> {
+                selected = q;
+                tail = false;
+                dialog.dismiss();
+                seek(q.start);
+              });
+      pick.setSingleLine();
+      pick.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      pick.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+      pick.setTextColor(0xffd2c1f5);
+      pick.setCompoundDrawables(new Glyph("Text", 0xffd2c1f5, d(17)), null, null, null);
+      pick.setCompoundDrawablePadding(d(10));
+      pick.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+      if (i < cues.size() - 1)
+        icon(
+            button(
+                item,
+                "",
+                () -> {
+                  Collections.swap(cues, i, i + 1);
+                  save();
+                  dialog.dismiss();
+                  timeline.focus();
+                  update();
+                  layers();
+                }),
+            "Raise",
+            -1);
+      if (i > 0)
+        icon(
+            button(
+                item,
+                "",
+                () -> {
+                  Collections.swap(cues, i, i - 1);
+                  save();
+                  dialog.dismiss();
+                  timeline.focus();
+                  update();
+                  layers();
+                }),
+            "Lower",
+            -1);
+    }
+    if (tracks.video.uri != null)
+      button(
+              items,
+              "Video overlay",
+              () -> {
+                dialog.dismiss();
+                media(true);
+              })
+          .setTextColor(0xff9bc6ef);
+    button(
+            items,
+            "Main video",
+            () -> {
+              dialog.dismiss();
+              selected = null;
               tail = false;
-              if (selected != null) seek(selected.start);
               update();
             })
-        .show();
+        .setTextColor(mint);
+    button(
+        items,
+        "Audio",
+        () -> {
+          dialog.dismiss();
+          media(false);
+        });
+    dialog.show();
   }
+
+  Cue draft, editing;
 
   void edit(Cue old) {
     if (!ready) {
@@ -941,96 +1216,204 @@ public class Editor extends Activity {
       return;
     }
     pause();
+    int previous = pos;
     Cue q =
         old != null
             ? old
             : new Cue(
                 "", Math.min(pos, Math.max(0, duration - 500)), Math.min(duration, pos + 3000));
+    editing = old;
+    draft = new Cue(q.line, q.start, q.end);
+    Cue temp = draft;
+    temp.size = q.size;
+    temp.color = q.color;
+    temp.font = q.font;
+    temp.spacing = q.spacing;
+    temp.glow = q.glow;
+    temp.invert = q.invert;
+    temp.style = q.style;
+    temp.x = q.x;
+    temp.y = q.y;
+    temp.x2 = q.x2;
+    temp.y2 = q.y2;
+    temp.motion = q.motion;
+    temp.keys.putAll(q.keys);
+    temp.a = q.a;
+    temp.b = q.b;
+    seek(pos >= q.start && pos < q.end ? pos : q.start);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(1);
-    box.setPadding(d(20), 0, d(20), 0);
+    Dialog dialog = sheet(old == null ? "Add text" : "Edit text", box);
+    boolean[] saved = {false};
+    LinearLayout line = row();
+    box.addView(line, -1, d(58));
     EditText input = new EditText(this);
-    input.setHint("Enter lyrics or a title");
+    input.setHint("Lyrics or title");
     input.setText(q.line);
-    input.setMaxLines(5);
-    box.addView(input);
-    Spinner style = new Spinner(this);
-    style.setAdapter(
-        new ArrayAdapter<String>(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            new String[] {"Solid", "Word by word", "Glow"}));
-    style.setSelection(q.style);
-    box.addView(style, -1, d(48));
-    SeekBar size = new SeekBar(this);
-    size.setMax(23);
-    size.setProgress(q.size - 3);
-    size.setContentDescription("Text size");
-    box.addView(size, -1, d(48));
-    int[] colors = {-1, mint, 0xffffb953, 0xffff829d, 0xff9aaaff, 0xff000000};
-    int[] chosen = {q.color};
-    LinearLayout palette = row();
-    box.addView(palette);
-    for (int color : colors) {
-      TextView v = button(palette, "●", () -> {});
-      v.setTextColor(color);
-      v.setTextSize(23);
-      v.setMinWidth(0);
-      v.setPadding(0, 0, 0, 0);
-      v.setLayoutParams(new LinearLayout.LayoutParams(0, d(48), 1));
-      v.setOnClickListener(
-          z -> {
-            chosen[0] = color;
-            input.setTextColor(color);
-            input.setBackgroundColor(color == 0xff000000 ? -1 : panel);
-          });
-    }
-    CheckBox still = new CheckBox(this);
-    still.setText("Clear motion and keyframes");
-    if (q.motion || !q.keys.isEmpty()) box.addView(still);
-    new AlertDialog.Builder(this)
-        .setTitle("Text layer")
-        .setView(box)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton(
-            "Apply",
-            (a, b) -> {
+    input.setSelection(q.line.length());
+    input.setTextSize(16);
+    input.setMaxLines(3);
+    input.setBackground(projects.card(bg));
+    input.setPadding(d(14), 0, d(10), 0);
+    input.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    flex(line, input);
+    int[] style = {q.style};
+    TextView apply =
+        button(
+            line,
+            "Save",
+            () -> {
               String s = input.getText().toString().trim();
-              if (s.isEmpty()) return;
+              if (s.isEmpty()) {
+                input.setError("Enter text");
+                return;
+              }
               if (!s.equals(q.line)) q.taps = new int[0];
               q.line = s;
-              q.style = style.getSelectedItemPosition();
-              q.size = size.getProgress() + 3;
-              q.color = chosen[0];
-              if (still.isChecked()) {
+              q.style = style[0];
+              q.size = temp.size;
+              q.color = temp.color;
+              q.invert = temp.invert;
+              if (!temp.motion && temp.keys.isEmpty()) {
                 q.motion = false;
                 q.keys.clear();
               }
               if (old == null) cues.add(q);
               selected = q;
               tail = false;
-              seek(q.start);
+              saved[0] = true;
+              dialog.dismiss();
               save();
-            })
-        .show();
+            });
+    accent(apply);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, d(44));
+    lp.leftMargin = d(9);
+    apply.setLayoutParams(lp);
+    input.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void afterTextChanged(android.text.Editable s) {
+            temp.line = s.toString();
+            overlay.invalidate();
+          }
+
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+        });
+    LinearLayout styles = row();
+    box.addView(styles, -1, d(52));
+    String[] names = {"Solid", "Words", "Glow", "Invert"};
+    Runnable reflect =
+        () -> {
+          for (int i = 0; i < styles.getChildCount(); i++) {
+            TextView v = (TextView) styles.getChildAt(i);
+            boolean on = i == 3 ? temp.invert : i == style[0];
+            v.setBackground(projects.card(on ? 0xff304840 : 0xff2b2d31));
+            v.setTextColor(on ? mint : 0xffe6e8eb);
+          }
+          temp.style = style[0] == 2 ? 2 : 0;
+          overlay.invalidate();
+        };
+    for (int i = 0; i < 4; i++) {
+      int j = i;
+      TextView control =
+          button(
+              styles,
+              names[i],
+              () -> {
+                if (j == 3) temp.invert = !temp.invert;
+                else style[0] = j;
+                reflect.run();
+              });
+      control.setPadding(0, 0, 0, 0);
+      control.setTextSize(13);
+      control.setMinWidth(0);
+      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, d(37), 1);
+      l.setMargins(d(2), 0, d(2), 0);
+      control.setLayoutParams(l);
+    }
+    reflect.run();
+    LinearLayout sizeRow = row();
+    box.addView(sizeRow, -1, d(46));
+    TextView sizeLabel = projects.text("Size", 13, 0xffd0d2d7);
+    sizeRow.addView(sizeLabel);
+    SeekBar size = new SeekBar(this);
+    size.setMax(23);
+    size.setProgress(q.size - 3);
+    size.setContentDescription("Text size");
+    flex(sizeRow, size);
+    TextView amount = projects.text("" + temp.size, 14, -1);
+    sizeRow.addView(amount, d(29), -2);
+    size.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onProgressChanged(SeekBar s, int n, boolean user) {
+            temp.size = n + 3;
+            amount.setText("" + temp.size);
+            overlay.invalidate();
+          }
+
+          public void onStartTrackingTouch(SeekBar s) {}
+
+          public void onStopTrackingTouch(SeekBar s) {}
+        });
+    int[] colors = {-1, mint, 0xffffb953, 0xffff829d, 0xff9aaaff, 0xff000000};
+    String[] desc = {"White", "Mint", "Gold", "Pink", "Periwinkle", "Black"};
+    LinearLayout palette = row();
+    box.addView(palette, -1, d(48));
+    for (int i = 0; i < colors.length; i++) {
+      int color = colors[i];
+      View swatch =
+          new View(this) {
+            Paint fill = new Paint(3);
+
+            protected void onDraw(Canvas c) {
+              float x = getWidth() / 2f, y = getHeight() / 2f;
+              fill.setStyle(Paint.Style.FILL);
+              fill.setColor(color);
+              c.drawCircle(x, y, d(13), fill);
+              if (temp.color == color) {
+                fill.setColor(-1);
+                fill.setStyle(Paint.Style.STROKE);
+                fill.setStrokeWidth(d(2));
+                c.drawCircle(x, y, d(17), fill);
+              }
+            }
+          };
+      swatch.setContentDescription(desc[i]);
+      flex(palette, swatch);
+      swatch.setOnClickListener(
+          v -> {
+            temp.color = color;
+            temp.invert = false;
+            for (int k = 0; k < palette.getChildCount(); k++) palette.getChildAt(k).invalidate();
+            reflect.run();
+          });
+    }
+    if (q.motion || !q.keys.isEmpty()) {
+      CheckBox still = new CheckBox(this);
+      still.setText("Clear motion and keyframes");
+      box.addView(still);
+      still.setOnCheckedChangeListener(
+          (v, on) -> {
+            temp.motion = !on && q.motion;
+            temp.keys.clear();
+            if (!on) temp.keys.putAll(q.keys);
+            overlay.invalidate();
+          });
+    }
+    dialog.setOnDismissListener(
+        a -> {
+          draft = editing = null;
+          if (ready && !isDestroyed()) {
+            seek(saved[0] ? q.start : previous);
+          }
+        });
+    dialog.show();
   }
 
   TextView heading;
   LinearLayout dock;
   Cue dockFor;
-
-  void addLayer() {
-    pause();
-    new AlertDialog.Builder(this)
-        .setTitle("Add layer")
-        .setItems(
-            new String[] {"Text", "Video overlay", "Soundtrack"},
-            (d, i) -> {
-              if (i == 0) edit(null);
-              else choose(i == 1 ? 3 : 2);
-            })
-        .show();
-  }
 
   void tool(String title, Runnable run) {
     TextView v = button(dock, title, run);
@@ -1038,8 +1421,9 @@ public class Editor extends Activity {
     int color = strong ? mint : 0xffe6e8eb;
     v.setTextColor(color);
     v.setTypeface(Typeface.create("sans-serif-medium", 0));
-    v.setTextSize(12);
-    v.setPadding(0, d(4), 0, d(4));
+    v.setSingleLine();
+    v.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, 2);
+    v.setPadding(0, d(5), 0, d(5));
     v.setSingleLine();
     v.setCompoundDrawables(null, new Glyph(title, color, d(22)), null, null);
     v.setCompoundDrawablePadding(d(5));
@@ -1050,11 +1434,19 @@ public class Editor extends Activity {
     dock.removeAllViews();
     dockFor = selected;
     if (selected == null) {
+      tool("Layers", this::layers);
       tool("Text", () -> edit(null));
       tool("Audio", () -> media(false));
       tool("Overlay", () -> media(true));
       tool("Trim", this::more);
     } else {
+      tool(
+          "Done",
+          () -> {
+            selected = null;
+            tail = false;
+            update();
+          });
       tool("Edit", () -> edit(selected));
       tool("Tap sync", this::sync);
       tool("Key", this::keys);
@@ -1106,7 +1498,7 @@ public class Editor extends Activity {
 
   class Timeline extends View {
     Paint p = new Paint(3);
-    int gutter = d(43), ruler = d(28), lane = d(37);
+    int gutter = d(40), ruler = d(29), lane = d(42);
     float zoom = 1, scrollYpx, downX, downY, originalY;
     int original;
     boolean vertical, moved, pinched;
@@ -1130,15 +1522,15 @@ public class Editor extends Activity {
     }
 
     float center() {
-      return (getWidth() + gutter) * .5f;
+      return getWidth() * .5f;
     }
 
     float unit() {
-      return Math.max(1, getWidth() - gutter) * zoom / Math.max(1, Math.min(10000, duration));
+      return Math.max(1, getWidth() - gutter) * zoom / Math.max(1, Math.min(7200, duration));
     }
 
     float x(int t) {
-      return center() + (t - pos) * unit();
+      return center() + (t - (drag == 0 ? pos : original)) * unit();
     }
 
     int at(float pixel) {
@@ -1166,6 +1558,146 @@ public class Editor extends Activity {
                   Math.max((i + 1) * lane + ruler - getHeight(), Math.min(scrollYpx, i * lane))));
     }
 
+    Bitmap[] thumbs = new Bitmap[0];
+
+    void loadStrip() {
+      thumbs = new Bitmap[Math.min(48, Math.max(4, duration / 700))];
+      Bitmap[] batch = thumbs;
+      Uri source = uri;
+      int length = duration, gen = projects.generation;
+      projects.worker.execute(
+          () -> {
+            try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
+              r.setDataSource(Editor.this, source);
+              for (int i = 0; i < batch.length; i++) {
+                if (gen != projects.generation
+                    || isDestroyed()
+                    || Thread.currentThread().isInterrupted()) break;
+                int slot = i;
+                long us = (long) length * 1000 * i / batch.length;
+                Bitmap image =
+                    r.getScaledFrameAtTime(
+                        us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 142, 142);
+                post(
+                    () -> {
+                      if (gen == projects.generation && batch == thumbs) {
+                        thumbs[slot] = image;
+                        invalidate();
+                      }
+                    });
+              }
+            } catch (Exception ignored) {
+            }
+          });
+    }
+
+    void film(Canvas c, float y, float l, float r) {
+      float step = d(45), h = lane - d(8);
+      float first = x(0);
+      float width = unit() * duration;
+      c.save();
+      c.clipRect(l, y + d(4), r, y + lane - d(4));
+      for (float left = first + step * Math.max(0, (int) ((gutter - first) / step));
+          left < Math.min(r, getWidth());
+          left += step) {
+        if (thumbs.length == 0) break;
+        int k =
+            Math.min(
+                thumbs.length - 1,
+                Math.max(0, (int) ((left - first + step / 2) * thumbs.length / width)));
+        Bitmap b = thumbs[k];
+        if (b == null) continue;
+        float scale = Math.max(step / b.getWidth(), h / b.getHeight());
+        float insetX = (b.getWidth() * scale - step) * .5f,
+            insetY = (b.getHeight() * scale - h) * .5f;
+        c.save();
+        c.clipRect(left, y + d(4), left + step, y + lane - d(4));
+        c.drawBitmap(
+            b,
+            null,
+            new RectF(
+                left - insetX, y + d(4) - insetY, left + step + insetX, y + lane - d(4) + insetY),
+            null);
+        c.restore();
+      }
+      c.restore();
+    }
+
+    int drag, edge;
+    int initialStart, initialEnd;
+    Cue targetCue;
+    Runnable hold =
+        () -> {
+          if (!moved
+              && !pinched
+              && targetCue != null
+              && edge == 0
+              && downX >= gutter
+              && at(downX) >= targetCue.start
+              && at(downX) < targetCue.end) {
+            selected = targetCue;
+            tail = false;
+            drag = 3;
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            invalidate();
+          }
+        };
+
+    void startDrag(float px, float py) {
+      removeCallbacks(hold);
+      targetCue = null;
+      drag = edge = 0;
+      if (py < ruler || px < gutter) return;
+      int row = (int) ((py - ruler + scrollYpx) / lane);
+      if (row < cues.size()) targetCue = cues.get(cues.size() - 1 - row);
+      else if (row != count() - 2) return;
+      initialStart = targetCue == null ? in : targetCue.start;
+      initialEnd = targetCue == null ? out : targetCue.end;
+      if (targetCue == selected) {
+        float a = Math.abs(px - x(initialStart)), b = Math.abs(px - x(initialEnd));
+        if (Math.min(a, b) < d(13)) edge = a < b ? 1 : 2;
+      }
+      if (targetCue != null && edge == 0)
+        postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+    }
+
+    void changeRange(int delta) {
+      int a = initialStart, b = initialEnd;
+      if (drag == 3) {
+        targetCue.moveTo(Math.max(0, Math.min(duration - (b - a), a + delta)));
+        invalidate();
+        overlay.invalidate();
+        return;
+      }
+      int minSpan = Math.min(100, b - a);
+      if (drag == 1) a = Math.max(0, Math.min(b - minSpan, a + delta));
+      if (drag == 2) b = Math.min(duration, Math.max(a + minSpan, b + delta));
+      if (targetCue == null) {
+        in = a;
+        out = b;
+      } else {
+        targetCue.trimKeepingTiming(a, b);
+        a = targetCue.start;
+        b = targetCue.end;
+      }
+      seek(drag == 1 ? a : b - 1);
+    }
+
+    void finishDrag(boolean commit) {
+      removeCallbacks(hold);
+      if (drag == 0) return;
+      if (!commit) {
+        changeRange(0);
+        seek(original);
+      } else {
+        if (drag == 3) seek(targetCue.start);
+        save();
+      }
+      drag = edge = 0;
+      update();
+      invalidate();
+    }
+
     void strip(
         Canvas c,
         int row,
@@ -1188,30 +1720,42 @@ public class Editor extends Activity {
       c.clipRect(gutter, y, getWidth(), y + lane);
       p.setColor(color);
       c.drawRoundRect(l, y + d(3), r, y + lane - d(3), d(5), d(5), p);
+      boolean video = tag.equals("V1");
+      if (video) film(c, y, l, r);
+      if (!video) {
+        c.save();
+        c.clipRect(l, y, r, y + lane);
+        p.setColor(tag.equals("A1") ? -1 : bg);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(d(12));
+        c.drawText(title.replace('\n', ' '), Math.max(gutter + d(7), l + d(12)), y + d(25), p);
+        c.restore();
+      }
       if (chosen) {
-        p.setColor(-1);
+        p.setColor(video ? mint : 0xffe6daff);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(d(1.5f));
+        p.setStrokeWidth(d(2));
         c.drawRoundRect(l, y + d(3), r, y + lane - d(3), d(5), d(5), p);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(bg);
-        for (float edge : new float[] {l + d(4), r - d(6)})
-          c.drawRect(edge, y + d(11), edge + d(2), y + d(26), p);
+        for (float edge : new float[] {l, r}) {
+          p.setColor(video ? mint : 0xffe6daff);
+          c.drawRoundRect(edge - d(6), y + d(2), edge + d(6), y + lane - d(2), d(4), d(4), p);
+          p.setColor(bg);
+          c.drawRoundRect(edge - d(1), y + d(14), edge + d(1), y + lane - d(14), d(1), d(1), p);
+        }
       }
-      c.clipRect(l, y, r, y + lane);
-      p.setColor(bg);
-      p.setTextAlign(Paint.Align.LEFT);
-      p.setTextSize(d(12));
-      c.drawText(title.replace('\n', ' '), Math.max(gutter + d(7), l + d(10)), y + d(23), p);
       c.restore();
     }
 
     protected void onDraw(Canvas c) {
-      c.drawColor(0xff191b1d);
+      c.drawColor(0xff161719);
       scrollYpx = Math.min(scrollYpx, limit());
       float u = unit();
-      int step = 50;
-      while (step * u < d(72) && step < 100000000) step *= 2;
+      int step = 10;
+      for (int candidate : new int[] {10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000}) {
+        step = candidate;
+        if (step * u >= d(66)) break;
+      }
       p.setTypeface(Typeface.MONOSPACE);
       p.setTextSize(d(10));
       p.setTextAlign(Paint.Align.CENTER);
@@ -1307,8 +1851,8 @@ public class Editor extends Activity {
       }
       c.restore();
       p.setColor(-1);
-      c.drawRect(center() - d(1), d(19), center() + d(1), getHeight(), p);
-      c.drawRoundRect(center() - d(5), d(17), center() + d(5), d(25), d(3), d(3), p);
+      c.drawRect(x(pos) - d(1), d(19), x(pos) + d(1), getHeight(), p);
+      c.drawRoundRect(x(pos) - d(5), d(17), x(pos) + d(5), d(25), d(3), d(3), p);
     }
 
     public boolean onTouchEvent(MotionEvent event) {
@@ -1322,7 +1866,17 @@ public class Editor extends Activity {
         original = pos;
         originalY = scrollYpx;
         pinched = moved = vertical = false;
+        startDrag(px, py);
       }
+      if (action == MotionEvent.ACTION_CANCEL) {
+        finishDrag(false);
+        return true;
+      }
+      if (event.getPointerCount() > 1) {
+        finishDrag(false);
+        pinched = true;
+      }
+      if (action == 1) removeCallbacks(hold);
       pinch.onTouchEvent(event);
       if (event.getPointerCount() > 1) pinched = true;
       if (pinched) return true;
@@ -1330,7 +1884,13 @@ public class Editor extends Activity {
       if (action == 2) {
         if (!moved && Math.hypot(dx, dy) > d(5)) {
           moved = true;
+          removeCallbacks(hold);
           vertical = Math.abs(dy) > Math.abs(dx) && limit() > 0;
+          if (!vertical && edge != 0) drag = edge;
+        }
+        if (drag != 0) {
+          changeRange(Math.round(dx / unit()));
+          return true;
         }
         if (moved) {
           if (vertical) {
@@ -1338,6 +1898,10 @@ public class Editor extends Activity {
             invalidate();
           } else seek(original - Math.round(dx / unit()));
         }
+      }
+      if (action == 1 && drag != 0) {
+        finishDrag(true);
+        return true;
       }
       if (action == 1 && !moved) {
         if (py < ruler) {

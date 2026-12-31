@@ -130,6 +130,22 @@ class Timing {
     assert TrackTime.nearest(frames, 51750) == 2;
     assert TrackTime.nearest(frames, 120000) == 3;
     assert TrackTime.nearest(frames, 140000) == 3;
+    Cue moved = new Cue("one two", 1000, 3000);
+    moved.style = 1;
+    moved.taps = new int[] {1170, 2380};
+    moved.keys.put(1100, new float[] {.2f, .3f, 100, 0, 100});
+    moved.keys.put(2400, new float[] {.4f, .1f, 130, 45, 65});
+    moved.moveTo(4200);
+    assert moved.start == 4200 && moved.end == 6200;
+    assert moved.timed() && moved.at(4369).isEmpty() && moved.at(4370).equals("one");
+    assert moved.keys.firstKey() == 4300 && moved.keys.lastKey() == 5600;
+    moved.moveTo(0);
+    assert moved.taps[1] == 1380 && moved.keys.lastKey() == 1400;
+    moved.trimKeepingTiming(500, 900);
+    assert moved.start == 100 && moved.end == 1401 && moved.timed();
+    moved.keys.clear();
+    moved.trimKeepingTiming(300, 1200);
+    assert moved.start == 170 && moved.end == 1381 && moved.timed();
     System.out.println("Timing checks passed");
   }
 }

@@ -29,6 +29,32 @@ class Cue {
 
   int[] taps = new int[0];
 
+  void trimKeepingTiming(int a, int b) {
+    if (taps.length > 0) {
+      a = Math.min(a, taps[0]);
+      b = Math.max(b, taps[taps.length - 1] + 1);
+    }
+    if (!keys.isEmpty()) {
+      a = Math.min(a, keys.firstKey());
+      b = Math.max(b, keys.lastKey() + 1);
+    }
+    start = a;
+    end = b;
+  }
+
+  void moveTo(int next) {
+    int delta = next - start;
+    if (delta == 0) return;
+    start = next;
+    end += delta;
+    for (int i = 0; i < taps.length; i++) taps[i] += delta;
+    java.util.TreeMap<Integer, float[]> shifted = new java.util.TreeMap<>();
+    for (java.util.Map.Entry<Integer, float[]> entry : keys.entrySet())
+      shifted.put(entry.getKey() + delta, entry.getValue());
+    keys.clear();
+    keys.putAll(shifted);
+  }
+
   String[] words() {
     return line.trim().split("\\s+");
   }
