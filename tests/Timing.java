@@ -56,6 +56,26 @@ class Timing {
     assert TrackTime.bin(500000, 1000, 720) == 360;
     assert TrackTime.bin(1000000, 1000, 720) == -1;
     assert TrackTime.bin(-1, 1000, 720) == -1;
+    for (int mode = 0; mode <= 2; mode++) {
+      int last = -1;
+      for (int t = 0; t < 4000; t++) {
+        int frame = TrackTime.source(t, 4000, mode);
+        assert frame >= last && frame < 4000;
+        if (mode == 0) assert frame == t;
+        last = frame;
+      }
+      assert TrackTime.source(0, 4000, mode) == 0;
+      assert TrackTime.source(4000, 4000, mode) == 3999;
+    }
+    assert TrackTime.source(2000, 4000, 1) == 1500;
+    assert TrackTime.source(2000, 4000, 2) == 2500;
+    assert TrackTime.rate(0, 4000, 1) == .5f;
+    assert TrackTime.rate(4000, 4000, 1) == 1.5f;
+    assert TrackTime.fade(200, 1000, 200) == 0;
+    assert TrackTime.fade(550, 1000, 200) == 1;
+    assert TrackTime.fade(825, 1000, 200) == .5f;
+    assert TrackTime.fade(1000, 1000, 200) == 0;
+    assert TrackTime.fade(50, 100, 0) == 1;
     System.out.println("Timing checks passed");
   }
 }

@@ -13,7 +13,7 @@ import java.util.*;
 import org.json.*;
 
 public class Editor extends Activity {
-  static final int mint = 0xff87f5cf, panel = 0xff22242e, bg = 0xff101117;
+  static final int mint = 0xfff5e6a3, panel = 0xff202641, bg = 0xff101426;
   LinearLayout root;
   FrameLayout stage, frame;
   TextureView texture;
@@ -79,7 +79,11 @@ public class Editor extends Activity {
     root = new LinearLayout(this);
     root.setOrientation(1);
     root.setBackgroundColor(bg);
-    setContentView(root);
+    FrameLayout shell = new FrameLayout(this);
+    shell.addView(root);
+    projects = new Projects(this);
+    shell.addView(projects);
+    setContentView(shell);
     root.setOnApplyWindowInsetsListener(
         (v, i) -> {
           v.setPadding(
@@ -91,8 +95,9 @@ public class Editor extends Activity {
         });
     LinearLayout top = row();
     root.addView(top, -1, d(52));
-    TextView title = button(top, "PULSE", () -> {});
-    title.setLetterSpacing(.15f);
+    TextView title = button(top, "‹  Kutlo", projects::showHome);
+    title.setContentDescription("Back to projects");
+    title.setLetterSpacing(.02f);
     title.setTextColor(mint);
     flex(top, new View(this));
     undo = button(top, "↶", () -> history(true));
@@ -104,11 +109,11 @@ public class Editor extends Activity {
       v.setPadding(0, 0, 0, 0);
       v.setAlpha(.35f);
     }
-    button(top, "Open", this::pick);
+    button(top, "+", this::pick).setContentDescription("New project");
     accent(button(top, "Export", this::export));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-    stage.setBackgroundColor(0xff08090c);
+    stage.setBackgroundColor(0xff090b16);
     LinearLayout intro = new LinearLayout(this);
     intro.setOrientation(1);
     intro.setGravity(17);
@@ -210,11 +215,16 @@ public class Editor extends Activity {
             save();
           }
         });
-    root.post(
-        () -> {
-          String s = prefs.getString("uri", null);
-          if (s != null) open(Uri.parse(s), true);
-        });
+    projects.showHome();
+  }
+
+  Projects projects;
+
+  @Override
+  public void onBackPressed() {
+    if (busy) return;
+    if (projects.getVisibility() != View.VISIBLE) projects.showHome();
+    else super.onBackPressed();
   }
 
   Tracks tracks;
@@ -232,13 +242,16 @@ public class Editor extends Activity {
         if (inset == null || inset.getWidth() != r.width() || inset.getHeight() != r.height())
           inset = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888);
         if (tracks.pip.getBitmap(inset) != null)
-          new Canvas(source).drawBitmap(inset, r.left, r.top, null);
+          tracks.looks.draw(new Canvas(source), inset, r, pos);
       }
     }
     Art.draw(c, cues, pos, source);
   }
 
   void saveMedia() {
+    SharedPreferences.Editor fx = prefs.edit();
+    tracks.looks.save(fx);
+    fx.apply();
     prefs
         .edit()
         .putString("music", tracks.music.uri == null ? null : tracks.music.uri.toString())
@@ -252,6 +265,7 @@ public class Editor extends Activity {
 
   void restoreMedia(boolean restore) {
     tracks.clear();
+    tracks.looks.load(restore ? prefs : null);
     tracks.fraction = restore ? prefs.getFloat("width", .42f) : .42f;
     tracks.corner = restore ? prefs.getInt("corner", 1) : 1;
     String music = restore ? prefs.getString("music", null) : null,
@@ -324,7 +338,11 @@ public class Editor extends Activity {
     String[] options =
         video
             ? new String[] {
-              "Import muted video here", "Move start here", "Size and position", "Remove overlay"
+              "Import muted video here",
+              "Move start here",
+              "Size and position",
+              "Speed, masks and transitions",
+              "Remove overlay"
             }
             : new String[] {
               "Replace sound with AAC / M4A here", "Move start here", "Restore original sound"
@@ -347,6 +365,9 @@ public class Editor extends Activity {
                 layer.sync(false, true);
               } else if (video && i == 2) {
                 placement();
+                return;
+              } else if (video && i == 3) {
+                tracks.looks.edit();
                 return;
               } else layer.clear();
               if (!video) tracks.wave();
@@ -537,16 +558,10 @@ public class Editor extends Activity {
       importAsset(req, u);
       return;
     }
-    if (ready)
-      new AlertDialog.Builder(this)
-          .setMessage("Replace this draft with a new edit?")
-          .setPositiveButton("Replace", (a, b) -> open(u, false))
-          .setNegativeButton("Cancel", null)
-          .show();
-    else open(u, false);
+    open(u, false, UUID.randomUUID().toString());
   }
 
-  void open(Uri u, boolean restore) {
+  void open(Uri u, boolean restore, String id) {
     busy = true;
     MediaPlayer next = new MediaPlayer();
     try {
@@ -558,6 +573,7 @@ public class Editor extends Activity {
               m.release();
               return;
             }
+            projects.activate(id);
             if (player != null) player.release();
             player = m;
             uri = u;
@@ -845,10 +861,10 @@ public class Editor extends Activity {
         p.setColor(0xffafb3c4);
         c.drawText(time((int) (duration * (i / 5f))), getWidth() * i / 5f + 3, d(14), p);
       }
-      p.setColor(0xff171922);
+      p.setColor(0xff151a30);
       c.drawRoundRect(0, d(22), getWidth(), d(48), d(4), d(4), p);
       c.drawRoundRect(0, d(54), getWidth(), d(79), d(4), d(4), p);
-      p.setColor(selected == null ? mint : 0xff559684);
+      p.setColor(selected == null ? mint : 0xffaea574);
       c.drawRoundRect(in * unit, d(22), out * unit, d(48), d(4), d(4), p);
       caption(c, "V1    " + time(out - in), in * unit, out * unit, 39);
       if (cues.isEmpty()) {
@@ -1228,7 +1244,7 @@ public class Editor extends Activity {
                     .setTitle(options[choice[0]])
                     .setMessage(
                         "Original aspect ratio. AAC audio only. Other tracks export silently. Keep"
-                            + " Pulse open. If your encoder fails, try 720p.")
+                            + " Kutlo open. If your encoder fails, try 720p.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Save to Movies", (z, k) -> render(choice[0]))
                     .show())
@@ -1256,7 +1272,7 @@ public class Editor extends Activity {
                     Encoder.write(
                         this, preset, n -> runOnUiThread(() -> dialog.setMessage(n + "%")));
               } catch (Exception e) {
-                android.util.Log.e("Pulse", "Render", e);
+                android.util.Log.e("Kutlo", "Render", e);
                 result = cancel ? "Export cancelled" : "Export failed. " + e.getMessage();
               }
               String message = result;
@@ -1279,6 +1295,7 @@ public class Editor extends Activity {
   }
 
   protected void onDestroy() {
+    projects.worker.shutdownNow();
     cancel = true;
     root.removeCallbacks(tick);
     tracks.clear();

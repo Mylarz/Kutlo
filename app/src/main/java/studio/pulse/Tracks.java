@@ -10,6 +10,7 @@ import java.util.*;
 class Tracks {
   final Editor e;
   final TextureView pip;
+  final Looks looks;
   final Layer music = new Layer(false), video = new Layer(true);
   volatile int generation;
   float[] peaks;
@@ -20,6 +21,7 @@ class Tracks {
     e = owner;
     pip = new TextureView(e);
     pip.setOpaque(false);
+    looks = new Looks(this);
     e.frame.addView(pip, 1, 1);
     pip.setSurfaceTextureListener(
         new TextureView.SurfaceTextureListener() {
@@ -64,6 +66,7 @@ class Tracks {
     Uri uri;
     int start, length;
     boolean active, prepared;
+    float lastRate = 1;
 
     Layer(boolean b) {
       picture = b;
@@ -98,6 +101,7 @@ class Tracks {
       }
       try {
         mp = new MediaPlayer();
+        lastRate = 1;
         mp.setDataSource(e, u);
         if (picture) {
           mp.setVolume(0, 0);
@@ -149,15 +153,26 @@ class Tracks {
     void sync(boolean play, boolean force) {
       if (!prepared) return;
       boolean now = visible(e.pos);
-      if (picture) pip.setAlpha(now ? 1 : 0);
+      if (picture) looks.preview(e.pos, now);
       if (!now || !play) {
         if (mp.isPlaying()) mp.pause();
       }
       if (now) {
-        int local = e.pos - start;
+        int elapsed = e.pos - start;
+        int local = picture ? TrackTime.source(elapsed, length, looks.speed) : elapsed;
         if (force || !active || play && Math.abs(mp.getCurrentPosition() - local) > 180)
           mp.seekTo(local, MediaPlayer.SEEK_CLOSEST);
         if (play && !mp.isPlaying()) mp.start();
+        if (play && picture) {
+          float rate = TrackTime.rate(elapsed, length, looks.speed);
+          if (Math.abs(lastRate - rate) > .04f || looks.speed == 0 && lastRate != 1) {
+            try {
+              mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(rate));
+              lastRate = rate;
+            } catch (IllegalArgumentException | IllegalStateException ignored) {
+            }
+          }
+        }
       }
       active = now;
     }

@@ -37,9 +37,9 @@ class Encoder {
   static String write(Editor e, int preset, IntConsumer progress) throws Exception {
     ContentResolver cr = e.getContentResolver();
     ContentValues cv = new ContentValues();
-    cv.put("_display_name", "Pulse-" + System.currentTimeMillis() + ".mp4");
+    cv.put("_display_name", "Kutlo-" + System.currentTimeMillis() + ".mp4");
     cv.put("mime_type", "video/mp4");
-    cv.put("relative_path", "Movies/Pulse");
+    cv.put("relative_path", "Movies/Kutlo");
     cv.put("is_pending", 1);
     Uri dest = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv);
     if (dest == null) throw new IOException("Storage unavailable");
@@ -116,12 +116,13 @@ class Encoder {
               Rect box = e.tracks.rect(w, h);
               Bitmap extra =
                   pip.getScaledFrameAtTime(
-                      t - video.start * 1000L,
+                      TrackTime.source(ms - video.start, video.length, e.tracks.looks.speed)
+                          * 1000L,
                       MediaMetadataRetriever.OPTION_CLOSEST,
                       box.width(),
                       box.height());
               if (extra == null) throw new IOException("Overlay frame unavailable");
-              c.drawBitmap(extra, null, box, paint);
+              e.tracks.looks.draw(c, extra, box, ms);
               extra.recycle();
             }
             Bitmap source =
@@ -172,7 +173,7 @@ class Encoder {
       cv.put("is_pending", 0);
       if (cr.update(dest, cv, null, null) < 1) throw new IOException("Save failed");
       ok = true;
-      return "Saved in Movies/Pulse" + (at < 0 ? " without audio" : "");
+      return "Saved in Movies/Kutlo" + (at < 0 ? " without audio" : "");
     } finally {
       if (codec != null) codec.release();
       audio.release();
