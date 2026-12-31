@@ -13,7 +13,7 @@ import java.util.*;
 import org.json.*;
 
 public class Editor extends Activity {
-  static final int mint = 0xfff5e6a3, panel = 0xff202641, bg = 0xff101426;
+  static final int mint = 0xff78e4c0, panel = 0xff222326, bg = 0xff121315;
   LinearLayout root;
   FrameLayout stage, frame;
   TextureView texture;
@@ -44,7 +44,7 @@ public class Editor extends Activity {
     v.setText(s);
     v.setTextSize(14);
     v.setTypeface(Typeface.DEFAULT_BOLD);
-    v.setTextColor(Color.WHITE);
+    v.setTextColor(0xfff5f5f3);
     v.setGravity(17);
     v.setPadding(d(12), 0, d(12), 0);
     v.setMinWidth(d(48));
@@ -113,7 +113,7 @@ public class Editor extends Activity {
     accent(button(top, "Export", this::export));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
-    stage.setBackgroundColor(0xff090b16);
+    stage.setBackgroundColor(0xff0a0a0b);
     LinearLayout intro = new LinearLayout(this);
     intro.setOrientation(1);
     intro.setGravity(17);
@@ -143,7 +143,11 @@ public class Editor extends Activity {
           pause();
           float x = Math.max(0, Math.min(1, e.getX() / v.getWidth())),
               y = Math.max(0, Math.min(1, e.getY() / v.getHeight()));
-          if (tail) {
+          if (selected.keys.containsKey(pos)) {
+            float[] key = selected.keys.get(pos);
+            key[0] = x;
+            key[1] = y;
+          } else if (tail) {
             selected.x2 = x;
             selected.y2 = y;
             selected.motion = true;
@@ -163,7 +167,12 @@ public class Editor extends Activity {
     clock = button(bar, "00:00.0", () -> seek(in));
     clock.setTypeface(Typeface.MONOSPACE);
     clock.setTextSize(12);
-    flex(bar, new View(this));
+    clock.setPadding(d(3), 0, d(3), 0);
+    clock.setSingleLine();
+    clock.setAutoSizeTextTypeUniformWithConfiguration(
+        9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    clock.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+    button(bar, "Beat", this::beat).setTextColor(0xffffb58e);
     button(bar, "+ Text", () -> edit(null)).setTextColor(mint);
     timeline = new Timeline();
     root.addView(timeline, -1, d(126));
@@ -186,10 +195,13 @@ public class Editor extends Activity {
     LinearLayout tools = row();
     scroll.addView(tools);
     tools.setBackgroundColor(panel);
-    button(tools, "Audio", () -> media(false)).setTextColor(mint);
-    button(tools, "Overlay", () -> media(true)).setTextColor(0xff9cbcff);
-    button(tools, "Effects", this::effects).setTextColor(0xffc7b5ff);
-    button(tools, "Tap sync", this::sync).setTextColor(mint);
+    button(tools, "◆ Key", this::keys).setTextColor(mint);
+    button(tools, "Audio", () -> media(false));
+    button(tools, "Overlay", () -> media(true));
+    button(tools, "Effects", this::effects);
+    button(tools, "Tap sync", this::sync);
+    button(tools, "‹ Mark", () -> jump(false));
+    button(tools, "Mark ›", () -> jump(true));
     button(tools, "Set in", () -> mark(true));
     button(tools, "Set out", () -> mark(false));
     button(tools, "Start ◆", () -> anchor(false));
@@ -216,6 +228,121 @@ public class Editor extends Activity {
           }
         });
     projects.showHome();
+  }
+
+  final Sequence sequence = new Sequence(this);
+  final TreeSet<Integer> beats = new TreeSet<>(), cuts = new TreeSet<>();
+
+  void markers() {
+    beats.clear();
+    cuts.clear();
+    for (String str : prefs.getString("beats", "").split(","))
+      if (!str.isEmpty()) beats.add(Integer.parseInt(str));
+    for (String str : prefs.getString("cuts", "").split(","))
+      if (!str.isEmpty()) cuts.add(Integer.parseInt(str));
+  }
+
+  void beat() {
+    if (!ready) return;
+    int t = player.isPlaying() ? player.getCurrentPosition() : pos;
+    Integer nearby = beats.ceiling(t - 45);
+    if (nearby != null && nearby <= t + 45) beats.remove(nearby);
+    else beats.add(t);
+    StringJoiner joined = new StringJoiner(",");
+    for (int b : beats) joined.add("" + b);
+    prefs.edit().putString("beats", joined.toString()).apply();
+    timeline.invalidate();
+  }
+
+  void jump(boolean next) {
+    pause();
+    TreeSet<Integer> points = new TreeSet<>(beats);
+    points.addAll(cuts);
+    if (selected != null) points.addAll(selected.keys.keySet());
+    Integer t = next ? points.higher(pos) : points.lower(pos);
+    if (t == null) toast("No more markers in this direction.");
+    else seek(t);
+  }
+
+  void keys() {
+    pause();
+    Cue q = selected;
+    if (q == null || pos < q.start || pos >= q.end) {
+      toast("Select a caption and scrub inside its duration.");
+      return;
+    }
+    int t = pos;
+    float[] values = q.pose(t);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(1);
+    box.setPadding(d(20), 0, d(20), 0);
+    String[] names = {"Scale", "Rotation", "Opacity", "Glow radius", "Letter spacing"};
+    int[] low = {10, -180, 0, 0, -5},
+        high = {300, 180, 100, 60, 30},
+        initial =
+            {
+              Math.round(values[2]), Math.round(values[3]), Math.round(values[4]), q.glow, q.spacing
+            };
+    SeekBar[] sliders = new SeekBar[5];
+    for (int j = 0; j < 5; j++) {
+      int i = j;
+      TextView caption = new TextView(this);
+      box.addView(caption);
+      SeekBar v = sliders[i] = new SeekBar(this);
+      v.setMax(high[i] - low[i]);
+      v.setContentDescription(names[i]);
+      v.setOnSeekBarChangeListener(
+          new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int n, boolean user) {
+              caption.setText(names[i] + "    " + (n + low[i]) + (i == 1 ? "°" : "%"));
+            }
+
+            public void onStartTrackingTouch(SeekBar s) {}
+
+            public void onStopTrackingTouch(SeekBar s) {}
+          });
+      v.setProgress(initial[i] - low[i]);
+      caption.setText(names[i] + "    " + initial[i] + (i == 1 ? "°" : "%"));
+      box.addView(v, -1, d(42));
+    }
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(box);
+    new AlertDialog.Builder(this)
+        .setTitle("Keyframe   " + time(t))
+        .setMessage(
+            "Save, then drag the caption to set its position. Glow and spacing apply to the entire"
+                + " caption.")
+        .setView(scroll)
+        .setPositiveButton(
+            "Save",
+            (a, b) -> {
+              for (int i = 0; i < 3; i++) values[i + 2] = sliders[i].getProgress() + low[i];
+              q.glow = sliders[3].getProgress();
+              q.spacing = sliders[4].getProgress() + low[4];
+              q.keys.put(t, values);
+              update();
+              save();
+            })
+        .setNeutralButton(
+            "Remove",
+            (a, b) -> {
+              q.keys.remove(t);
+              update();
+              save();
+            })
+        .setNegativeButton("Cancel", null)
+        .show();
+  }
+
+  JSONArray serializeKeys(Cue q) {
+    JSONArray arr = new JSONArray();
+    for (Map.Entry<Integer, float[]> k : q.keys.entrySet()) {
+      JSONArray row = new JSONArray();
+      row.put(k.getKey());
+      for (float v : k.getValue()) row.put(Float.valueOf(v));
+      arr.put(row);
+    }
+    return arr;
   }
 
   Projects projects;
@@ -548,7 +675,14 @@ public class Editor extends Activity {
 
   protected void onActivityResult(int req, int result, Intent data) {
     super.onActivityResult(req, result, data);
-    if (result != RESULT_OK || data == null) return;
+    if (result != RESULT_OK || data == null) {
+      if (req == 8 && !sequence.items.isEmpty()) sequence.show();
+      return;
+    }
+    if (req == 8) {
+      sequence.result(data);
+      return;
+    }
     Uri u = data.getData();
     try {
       getContentResolver().takePersistableUriPermission(u, 1);
@@ -574,6 +708,7 @@ public class Editor extends Activity {
               return;
             }
             projects.activate(id);
+            markers();
             if (player != null) player.release();
             player = m;
             uri = u;
@@ -732,6 +867,7 @@ public class Editor extends Activity {
     } else {
       selected.start = a;
       selected.end = b;
+      selected.keys.keySet().removeIf(t -> t < selected.start || t >= selected.end);
       if (!selected.timed()) selected.taps = new int[0];
     }
     update();
@@ -819,8 +955,8 @@ public class Editor extends Activity {
           });
     }
     CheckBox still = new CheckBox(this);
-    still.setText("Remove position animation");
-    if (q.motion) box.addView(still);
+    still.setText("Clear motion and keyframes");
+    if (q.motion || !q.keys.isEmpty()) box.addView(still);
     new AlertDialog.Builder(this)
         .setTitle("Text layer")
         .setView(box)
@@ -835,7 +971,10 @@ public class Editor extends Activity {
               q.style = style.getSelectedItemPosition();
               q.size = size.getProgress() + 3;
               q.color = chosen[0];
-              if (still.isChecked()) q.motion = false;
+              if (still.isChecked()) {
+                q.motion = false;
+                q.keys.clear();
+              }
               if (old == null) cues.add(q);
               selected = q;
               tail = false;
@@ -858,30 +997,30 @@ public class Editor extends Activity {
       c.drawColor(panel);
       p.setTextSize(d(10));
       for (int i = 0; i < 5; i++) {
-        p.setColor(0xffafb3c4);
+        p.setColor(0xffb1b5bc);
         c.drawText(time((int) (duration * (i / 5f))), getWidth() * i / 5f + 3, d(14), p);
       }
-      p.setColor(0xff151a30);
+      p.setColor(0xff17181a);
       c.drawRoundRect(0, d(22), getWidth(), d(48), d(4), d(4), p);
       c.drawRoundRect(0, d(54), getWidth(), d(79), d(4), d(4), p);
-      p.setColor(selected == null ? mint : 0xffaea574);
+      p.setColor(selected == null ? mint : 0xff8dbbb0);
       c.drawRoundRect(in * unit, d(22), out * unit, d(48), d(4), d(4), p);
       caption(c, "V1    " + time(out - in), in * unit, out * unit, 39);
       if (cues.isEmpty()) {
-        p.setColor(0xffababbb);
+        p.setColor(0xffb1b5bc);
         c.drawText("T     Add a caption with + Text", d(8), d(70), p);
       }
       for (Cue q : cues) {
-        p.setColor(q == selected ? 0xffc7b5ff : 0xff746694);
+        p.setColor(q == selected ? 0xffd2c1f5 : 0xffaaa4bd);
         c.drawRoundRect(q.start * unit, d(54), q.end * unit, d(79), d(4), d(4), p);
         caption(c, q.line, q.start * unit, q.end * unit, 69);
       }
       if (selected != null) {
-        p.setColor(0xffc7b5ff);
+        p.setColor(0xffd2c1f5);
         c.drawRect(selected.start * unit, d(54), selected.end * unit, d(79), p);
         caption(c, selected.line, selected.start * unit, selected.end * unit, 69);
       }
-      p.setColor(0xff9cbcff);
+      p.setColor(0xff9bc6ef);
       if (tracks.video.uri != null)
         c.drawRoundRect(
             unit * tracks.video.start,
@@ -901,7 +1040,7 @@ public class Editor extends Activity {
             unit * (tracks.video.start + tracks.video.length),
             95);
       else {
-        p.setColor(0xff8894ac);
+        p.setColor(0xffb1b5bc);
         c.drawText("+    Video overlay", d(8), d(95), p);
       }
       p.setColor(mint);
@@ -915,6 +1054,20 @@ public class Editor extends Activity {
       if (selected != null && selected.timed()) {
         p.setColor(bg);
         for (int t : selected.taps) c.drawCircle(t * unit, d(75), d(2), p);
+      }
+      p.setColor(bg);
+      for (int t : cuts) c.drawRect(t * unit - d(1), d(22), t * unit + d(1), d(48), p);
+      if (selected != null)
+        for (int t : selected.keys.keySet()) {
+          c.save();
+          c.rotate(45, t * unit, d(59));
+          c.drawRect(t * unit - d(3), d(56), t * unit + d(3), d(62), p);
+          c.restore();
+        }
+      p.setColor(0xffffb58e);
+      for (int t : beats) {
+        c.drawRect(t * unit - 1, d(85), t * unit + 1, d(123), p);
+        c.drawCircle(t * unit, d(85), d(3), p);
       }
       p.setColor(-1);
       c.drawRect(pos * unit - d(1), 0, pos * unit + d(1), getHeight(), p);
@@ -1022,6 +1175,12 @@ public class Editor extends Activity {
     q.a = src.a;
     q.b = src.b;
     q.font = src.font;
+    q.glow = src.glow;
+    q.spacing = src.spacing;
+    for (Map.Entry<Integer, float[]> entry : src.keys.entrySet()) {
+      int shifted = entry.getKey() + a - src.start;
+      if (shifted < q.end) q.keys.put(shifted, entry.getValue().clone());
+    }
     q.size = src.size;
     q.style = src.style;
     q.color = src.color;
@@ -1163,8 +1322,26 @@ public class Editor extends Activity {
       arr.put(
           new JSONArray(
               Arrays.asList(
-                  q.line, q.start, q.end, q.style, q.color, q.size, q.x, q.y, q.x2, q.y2, q.motion,
-                  taps, q.invert, q.blur, q.a, q.b, q.font)));
+                  q.line,
+                  q.start,
+                  q.end,
+                  q.style,
+                  q.color,
+                  q.size,
+                  q.x,
+                  q.y,
+                  q.x2,
+                  q.y2,
+                  q.motion,
+                  taps,
+                  q.invert,
+                  q.blur,
+                  q.a,
+                  q.b,
+                  q.font,
+                  serializeKeys(q),
+                  q.glow,
+                  q.spacing)));
     }
     String state = new JSONArray(Arrays.asList(in, out, arr.toString())).toString();
     if (last != null && !last.equals(state)) {
@@ -1208,6 +1385,16 @@ public class Editor extends Activity {
         q.a = (float) z.optDouble(14, 0);
         q.b = (float) z.optDouble(15, 1);
         q.font = z.optString(16, "");
+        JSONArray frames = z.optJSONArray(17);
+        if (frames != null)
+          for (int j = 0; j < frames.length(); j++) {
+            JSONArray row = frames.getJSONArray(j);
+            float[] values = new float[5];
+            for (int k = 0; k < 5; k++) values[k] = (float) row.getDouble(k + 1);
+            q.keys.put(row.getInt(0), values);
+          }
+        q.glow = z.optInt(18, 23);
+        q.spacing = z.optInt(19, 0);
         if (!font(q.font)) toast("Reimport the missing font in Effects.");
         JSONArray taps = z.optJSONArray(11);
         if (taps != null) {

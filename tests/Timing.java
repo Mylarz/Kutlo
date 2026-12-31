@@ -76,6 +76,18 @@ class Timing {
     assert TrackTime.fade(825, 1000, 200) == .5f;
     assert TrackTime.fade(1000, 1000, 200) == 0;
     assert TrackTime.fade(50, 100, 0) == 1;
+    Cue key = new Cue("Test", 100, 1100);
+    key.keys.put(300, new float[] {.2f, .3f, 50, 10, 20});
+    key.keys.put(900, new float[] {.8f, .7f, 150, 90, 100});
+    float[] half = key.pose(600);
+    assert Math.abs(half[0] - .5) < .0001 && half[2] == 100 && half[3] == 50 && half[4] == 60;
+    assert key.pose(300)[2] == 50;
+    assert key.pose(100)[2] == 100 && key.pose(1100)[2] == 100;
+    float[] temp = key.pose(900);
+    temp[2] = 0;
+    assert key.pose(900)[2] == 150;
+    key.keys.put(100, new float[] {0, 0, 10, 0, 0});
+    assert key.pose(100)[4] == 0;
     System.out.println("Timing checks passed");
   }
 }

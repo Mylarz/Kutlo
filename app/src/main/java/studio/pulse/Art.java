@@ -23,6 +23,7 @@ class Art {
       String s = q.at(t);
       if (s.isEmpty()) continue;
       p.setTypeface(fonts.getOrDefault(q.font, normal));
+      p.setLetterSpacing(q.spacing / 100f);
       p.setTextSize(w * q.size / 100f);
       float max = 1;
       for (String l : q.line.split("\n")) max = Math.max(max, p.measureText(l));
@@ -41,20 +42,31 @@ class Art {
         shader.setLocalMatrix(m);
         p.setShader(shader);
         p.setColorFilter(negative);
-      } else if (q.style == 2) p.setShadowLayer(step * .23f, 0, 0, q.color);
+      } else if (q.style == 2) p.setShadowLayer(step * q.glow / 100f, 0, 0, q.color);
       else p.setShadowLayer(step * .1f, 0, step * .04f, 0xdd000000);
-      int samples = q.blur && q.motion ? 9 : 1;
+      int samples = q.blur && (q.motion || !q.keys.isEmpty()) ? 9 : 1;
       for (int i = samples - 1; i >= 0; i--) {
-        float u = q.progress(t - i * 5),
-            x = w * (q.x + (q.x2 - q.x) * u),
-            y = h * (q.y + (q.y2 - q.y) * u);
+        float[] pose = q.pose(t - i * 5);
+        float x = w * pose[0], y = h * pose[1];
+        c.save();
+        c.rotate(pose[3], x, y);
+        c.scale(pose[2] / 100f, pose[2] / 100f, x, y);
+        if (p.getShader() != null) {
+          Matrix inv = new Matrix();
+          Matrix transform = new Matrix();
+          transform.setRotate(pose[3], x, y);
+          transform.preScale(pose[2] / 100f, pose[2] / 100f, x, y);
+          transform.invert(inv);
+          p.getShader().setLocalMatrix(inv);
+        }
         y -= (lines.length - 1) * step / 2 + (p.ascent() + p.descent()) / 2;
-        p.setAlpha(i == 0 ? 255 : 12 + (samples - i) * 5);
+        p.setAlpha(Math.round((i == 0 ? 255 : 12 + (samples - i) * 5) * pose[4] / 100));
         for (String l : lines) {
           c.drawText(l, x, y, p);
           if (i == 0 && q.style == 2) c.drawText(l, x, y, p);
           y += step;
         }
+        c.restore();
       }
     }
   }

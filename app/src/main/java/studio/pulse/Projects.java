@@ -101,25 +101,37 @@ final class Projects extends ScrollView {
     brand.addView(icon, e.d(46), e.d(46));
     brand.addView(text("  Kutlo", 29, -1));
     e.flex(brand, new View(e));
-    brand.addView(text("STUDIO   /   04", 11, 0xffadb4d0));
+
     space(32);
     LinearLayout create = e.row();
-    create.setBackground(card(mint));
+    create.setBackground(card(panel));
     create.setPadding(e.d(20), 0, e.d(20), 0);
-    create.addView(text("New project", 20, 0xff2d3561));
+    create.addView(text("New project", 19, -1));
     e.flex(create, new View(e));
-    create.addView(text("+", 34, 0xff2d3561));
+    create.addView(text("+", 34, mint));
     create.setOnClickListener(
         v -> {
           if (!e.busy) e.pick();
         });
-    list.addView(create, -1, e.d(82));
+    list.addView(create, -1, e.d(68));
+    space(10);
+    LinearLayout combine = e.row();
+    combine.setBackground(card(panel));
+    combine.setPadding(e.d(20), 0, e.d(20), 0);
+    combine.addView(text("Join clips", 18, -1));
+    e.flex(combine, new View(e));
+    combine.addView(text("›", 30, mint));
+    combine.setOnClickListener(
+        v -> {
+          if (!e.busy) e.sequence.pick();
+        });
+    list.addView(combine, -1, e.d(60));
     space(34);
     ArrayList<String> items = ids();
     list.addView(text("Your projects", 21, -1));
     space(15);
     if (items.isEmpty()) {
-      list.addView(text("Choose a video to start your first edit.", 15, 0xffb7bdd3));
+      list.addView(text("Choose a video to start your first edit.", 15, 0xffb1b5bc));
       return;
     }
     for (String id : items) {
@@ -132,7 +144,7 @@ final class Projects extends ScrollView {
       list.addView(tile, -1, e.d(96));
       ImageView thumb = new ImageView(e);
       thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      thumb.setBackground(card(0xff2d3561));
+      thumb.setBackground(card(0xff121315));
       thumb.setClipToOutline(true);
       tile.addView(thumb, e.d(68), e.d(76));
       LinearLayout detail = new LinearLayout(e);
@@ -150,7 +162,7 @@ final class Projects extends ScrollView {
                   + "    ·    "
                   + (p.contains("pip") ? "2 videos" : "1 video"),
               13,
-              0xffadb4d0));
+              0xffb1b5bc));
       tile.setOnClickListener(
           v -> {
             if (!e.busy) e.open(Uri.parse(path), true, id);

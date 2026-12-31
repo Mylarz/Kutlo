@@ -8,6 +8,25 @@ class Cue {
   boolean blur, invert;
   String font = "";
   float a = 0, b = 1;
+  int glow = 23, spacing;
+  final java.util.TreeMap<Integer, float[]> keys = new java.util.TreeMap<>();
+
+  float[] pose(int t) {
+    float u = progress(t);
+    float[] base = {x + (x2 - x) * u, y + (y2 - y) * u, 100, 0, 100};
+    if (keys.isEmpty()) return base;
+    Integer l = keys.floorKey(t), r = keys.ceilingKey(t);
+    if (l != null && l.equals(r)) return keys.get(l).clone();
+    float[] from = l == null ? new float[] {x, y, 100, 0, 100} : keys.get(l);
+    float[] to =
+        r == null ? new float[] {motion ? x2 : x, motion ? y2 : y, 100, 0, 100} : keys.get(r);
+    int left = l == null ? start : l, right = r == null ? end : r;
+    float f = Math.max(0, Math.min(1, (t - left) / (float) Math.max(1, right - left)));
+    float eased = 3 * (1 - f) * (1 - f) * f * a + 3 * (1 - f) * f * f * b + f * f * f;
+    for (int i = 0; i < 5; i++) base[i] = from[i] + (to[i] - from[i]) * eased;
+    return base;
+  }
+
   int[] taps = new int[0];
 
   String[] words() {
