@@ -136,7 +136,8 @@ final class ToolPanel {
   }
 
   ToolPanel setGrid(String[] names, Pick pick) {
-    return items(names, pick, e.getResources().getConfiguration().screenWidthDp >= 340);
+    android.content.res.Configuration config = e.getResources().getConfiguration();
+    return items(names, pick, config.screenWidthDp >= 360 * Math.max(1, config.fontScale));
   }
 
   ToolPanel items(String[] names, Pick pick, boolean grid) {
@@ -174,10 +175,12 @@ final class ToolPanel {
       if (grid) {
         lp.width = 0;
         lp.weight = 1;
-        lp.setMargins(e.d(3), 0, e.d(3), 0);
+        lp.setMargins(e.d(5), 0, e.d(5), 0);
       }
-      lp.bottomMargin = e.d(5);
-      v.setMinHeight(e.d(48));
+      lp.bottomMargin = e.d(10);
+      v.setPadding(e.d(16), e.d(13), e.d(16), e.d(13));
+      v.setCompoundDrawablePadding(e.d(10));
+      v.setMinHeight(e.d(grid ? 66 : 56));
       v.setLayoutParams(lp);
     }
     return this;

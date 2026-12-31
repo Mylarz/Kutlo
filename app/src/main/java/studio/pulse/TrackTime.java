@@ -1,6 +1,46 @@
 package studio.pulse;
 
 final class TrackTime {
+  static int sample16(java.nio.ByteBuffer data, int at, int bytes, boolean floating) {
+    if (floating) return Math.max(-32768, Math.min(32767, Math.round(data.getFloat(at) * 32768f)));
+    if (bytes == 1) return ((data.get(at) & 255) - 128) << 8;
+    return data.getShort(at + bytes - 2);
+  }
+
+  static boolean copyAudio(String mime, boolean adts, boolean external, int base, int song) {
+    return "audio/mp4a-latm".equals(mime) && !adts && (!external || (base == 0 && song == 100));
+  }
+
+  static final class Export {
+    static final int[] FPS = {24, 25, 30, 60};
+    final int width, height, fps, bitrate;
+    final boolean uhd, mute, compatibility;
+
+    Export(
+        int vw, int vh, int resolution, int frameRate, int quality, boolean muted, boolean legacy) {
+      uhd = resolution == 2;
+      mute = muted;
+      compatibility = legacy;
+      fps = uhd && frameRate == 3 ? 30 : FPS[frameRate];
+      if (uhd && legacy) throw new IllegalArgumentException("4K requires GPU export");
+      int longEdge = new int[] {1280, 1920, 3840}[resolution],
+          shortEdge = new int[] {720, 1080, 2160}[resolution];
+      double scale =
+          Math.min(
+              1,
+              Math.min(
+                  longEdge / (double) Math.max(vw, vh), shortEdge / (double) Math.min(vw, vh)));
+      width = Math.max(16, (int) Math.floor(vw * scale / 8 + 1e-8) * 8);
+      height = Math.max(16, (int) Math.floor(vh * scale / 8 + 1e-8) * 8);
+      int mbps = uhd ? 40 : resolution == 1 ? (fps == 60 ? 16 : 10) : (fps == 60 ? 8 : 5);
+      bitrate = mbps * new int[] {600000, 1000000, 1500000}[quality];
+    }
+
+    double estimateMB(int duration) {
+      return (bitrate + (mute ? 0 : 192000)) * (double) duration / 8000000000d;
+    }
+  }
+
   // Keep the output sample clock exact. Rounding via integer microseconds loses
   // a frame on two out of every three samples at 48 kHz.
   static long pcmIndex(long outputFrame, long originUs, int rate) {

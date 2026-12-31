@@ -266,6 +266,47 @@ class Timing {
             : bpm + " BPM at " + offset;
       }
     }
+    for (String type :
+        new String[] {"audio/mpeg", "audio/raw", "audio/flac", "audio/opus", "audio/vorbis"}) {
+      assert !TrackTime.copyAudio(type, false, true, 0, 100);
+      assert !TrackTime.copyAudio(type, false, false, 0, 100);
+    }
+    assert TrackTime.copyAudio("audio/mp4a-latm", false, true, 0, 100);
+    assert !TrackTime.copyAudio("audio/mp4a-latm", true, true, 0, 100);
+    assert !TrackTime.copyAudio("audio/mp4a-latm", false, true, 45, 75);
+    java.nio.ByteBuffer sample =
+        java.nio.ByteBuffer.allocate(6).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    assert TrackTime.sample16(sample, 0, 1, false) == -32768;
+    sample.put(0, (byte) 128);
+    assert TrackTime.sample16(sample, 0, 1, false) == 0;
+    for (int bytes = 2; bytes <= 4; bytes++) {
+      sample.putShort(bytes - 1, (short) -16384);
+      assert TrackTime.sample16(sample, 1, bytes, false) == -16384;
+    }
+    sample.putFloat(0, 1f);
+    assert TrackTime.sample16(sample, 0, 4, true) == 32767;
+    sample.putFloat(0, -.5f);
+    assert TrackTime.sample16(sample, 0, 4, true) == -16384;
+    for (int resolution = 0; resolution < 3; resolution++)
+      for (int rate = 0; rate < 4; rate++) {
+        int previous = 0;
+        for (int quality = 0; quality < 3; quality++) {
+          TrackTime.Export cfg =
+              new TrackTime.Export(2160, 3840, resolution, rate, quality, true, false);
+          assert cfg.width == new int[] {720, 1080, 2160}[resolution];
+          assert cfg.height == new int[] {1280, 1920, 3840}[resolution];
+          assert cfg.fps == (resolution == 2 && rate == 3 ? 30 : TrackTime.Export.FPS[rate]);
+          assert cfg.bitrate > previous && cfg.estimateMB(180000) > 0;
+          previous = cfg.bitrate;
+        }
+      }
+    TrackTime.Export fallback = new TrackTime.Export(1280, 720, 0, 2, 1, true, true);
+    assert fallback.compatibility && fallback.mute && fallback.estimateMB(8000) == 5;
+    try {
+      new TrackTime.Export(3840, 2160, 2, 2, 1, false, true);
+      throw new AssertionError();
+    } catch (IllegalArgumentException expected) {
+    }
     System.out.println("Timing checks passed including 282 tempo cases");
   }
 }

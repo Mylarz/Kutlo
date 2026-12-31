@@ -216,7 +216,7 @@ final class Archive {
         if (!entry.getName().equals(key + ".media") || !missing.remove(key))
           throw new IOException();
         File file =
-            new File(e.getFilesDir(), id + "-" + key + ("music".equals(key) ? ".m4a" : ".mp4"));
+            new File(e.getFilesDir(), id + "-" + key + ("music".equals(key) ? ".audio" : ".mp4"));
         files.add(file);
         try (OutputStream out = new FileOutputStream(file)) {
           copy(zip, out, Math.min(8L << 30, file.getParentFile().getUsableSpace() - (128L << 20)));
@@ -229,7 +229,7 @@ final class Archive {
           for (int track = 0; track < media.getTrackCount(); track++) {
             String mime = media.getTrackFormat(track).getString("mime");
             if ("music".equals(key)
-                ? "audio/mp4a-latm".equals(mime)
+                ? Mix.readable(media.getTrackFormat(track))
                 : mime != null && mime.startsWith("video/")) found = true;
           }
           if (!found) throw new IOException();

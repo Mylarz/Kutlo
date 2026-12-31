@@ -45,22 +45,22 @@ class Encoder {
     void report(String phase, long done, long total);
   }
 
-  static Uri write(
-      Editor e, int preset, Progress progress, boolean[] hasAudio, boolean compatibility)
+  static Uri write(Editor e, TrackTime.Export settings, Progress progress, boolean[] hasAudio)
       throws Exception {
-    if (!compatibility && e.tracks.video.uri == null && !e.grade.compatibility()) {
+    if (!settings.compatibility && e.tracks.video.uri == null && !e.grade.compatibility()) {
       try {
-        return render(e, preset, progress, hasAudio, true);
+        return render(e, settings, progress, hasAudio, true);
       } catch (Exception failure) {
-        if (e.cancel || preset == 3) throw failure;
+        if (e.cancel || settings.uhd) throw failure;
         android.util.Log.w("Kutlo", "GPU export failed, switching to compatibility", failure);
         progress.report("Retrying in compatibility mode…", 0, 0);
       }
     }
-    return render(e, preset, progress, hasAudio, false);
+    return render(e, settings, progress, hasAudio, false);
   }
 
-  static Uri render(Editor e, int preset, Progress progress, boolean[] hasAudio, boolean fast)
+  static Uri render(
+      Editor e, TrackTime.Export settings, Progress progress, boolean[] hasAudio, boolean fast)
       throws Exception {
     progress.report("Opening source video…", 0, 0);
     ContentResolver cr = e.getContentResolver();
@@ -84,31 +84,35 @@ class Encoder {
       Tracks.Layer video = e.tracks.video, music = e.tracks.music;
       if (video.uri != null) pip.setDataSource(e, video.uri);
       long offset = music.uri == null ? 0 : music.start * 1000L;
-      if (music.uri != null && (e.tracks.base != 0 || e.tracks.song != 100)) {
-        progress.report("Mixing soundtrack…", 0, 0);
-        mixed = java.io.File.createTempFile("mix", ".m4a", e.getCacheDir());
-        Mix.render(e, mixed);
-        audio.setDataSource(mixed.getPath());
-        offset = e.in * 1000L;
-      } else audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
-      int fps = preset == 2 ? 60 : 30;
-      float scale =
-          Math.min(
-              1,
-              Math.min(
-                  (preset == 0 ? 1280f : preset == 3 ? 3840f : 1920f) / Math.max(e.vw, e.vh),
-                  (preset == 0 ? 720f : preset == 3 ? 2160f : 1080f) / Math.min(e.vw, e.vh)));
-      int w = Math.max(16, Math.round(e.vw * scale / 8) * 8),
-          h = Math.max(16, Math.round(e.vh * scale / 8) * 8);
+      if (!settings.mute) {
+        audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
+        int sourceTrack = Mix.firstAudio(audio);
+        if (music.uri != null && sourceTrack < 0) throw new IOException("Soundtrack unavailable");
+        MediaFormat sourceFormat = sourceTrack < 0 ? null : audio.getTrackFormat(sourceTrack);
+        if (sourceFormat != null
+            && !TrackTime.copyAudio(
+                sourceFormat.getString("mime"),
+                sourceFormat.getInteger(MediaFormat.KEY_IS_ADTS, 0) != 0,
+                music.uri != null,
+                e.tracks.base,
+                e.tracks.song)) {
+          audio.release();
+          audio = new MediaExtractor();
+          progress.report("Preparing AAC audio…", 0, 0);
+          mixed = File.createTempFile("mix", ".m4a", e.getCacheDir());
+          Mix.render(e, mixed);
+          audio.setDataSource(mixed.getPath());
+          offset = e.in * 1000L;
+        }
+      }
+      int fps = settings.fps, w = settings.width, h = settings.height;
       MediaFormat fmt = MediaFormat.createVideoFormat("video/avc", w, h);
       fmt.setInteger(
           "color-format",
           fast
               ? MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
               : MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-      fmt.setInteger(
-          "bitrate",
-          preset == 0 ? 5000000 : preset == 1 ? 10000000 : preset == 3 ? 40000000 : 16000000);
+      fmt.setInteger("bitrate", settings.bitrate);
       fmt.setInteger("frame-rate", fps);
       fmt.setInteger("i-frame-interval", 1);
       progress.report("Starting H.264 encoder…", 0, 0);
@@ -119,7 +123,7 @@ class Encoder {
       mux = new MediaMuxer(fd.getFileDescriptor(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
       int at = -1, vt = -1;
       long start = e.in * 1000L, end = e.out * 1000L;
-      for (int i = 0; i < audio.getTrackCount(); i++) {
+      for (int i = 0; !settings.mute && i < audio.getTrackCount(); i++) {
         MediaFormat f = audio.getTrackFormat(i);
         if ("audio/mp4a-latm".equals(f.getString("mime"))) {
           audio.selectTrack(i);
@@ -131,6 +135,7 @@ class Encoder {
           break;
         }
       }
+      if (mixed != null && at < 0) throw new IOException("Audio conversion produced no samples");
       ByteBuffer sound = ByteBuffer.allocateDirect(262144);
       MediaCodec.BufferInfo info = new MediaCodec.BufferInfo(), ai = new MediaCodec.BufferInfo();
       Bitmap frame = fast ? null : Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);

@@ -105,7 +105,7 @@ final class Projects extends ScrollView {
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
     e.flex(brand, new View(e));
-    TextView beta = text("BETA  0.10.1", 11, 0xffb1b5bc);
+    TextView beta = text("BETA  0.11", 11, 0xffb1b5bc);
     beta.setLetterSpacing(.08f);
     brand.addView(beta);
     space(22);
@@ -166,9 +166,11 @@ final class Projects extends ScrollView {
       list.addView(empty, -1, e.d(172));
       return;
     }
-    int columns = grid ? (getResources().getConfiguration().screenWidthDp >= 600 ? 3 : 2) : 1;
-    int height =
-        grid ? Math.min(206, (getResources().getConfiguration().screenWidthDp - 48) / columns) : 78;
+    int width = getResources().getConfiguration().screenWidthDp;
+    float fontScale = getResources().getConfiguration().fontScale;
+    int columns =
+        grid ? Math.max(1, Math.min(3, (int) ((width - 24) / (164 * Math.max(1f, fontScale))))) : 1;
+    int height = grid ? Math.min(220, (width - 40) / columns) : 86;
     LinearLayout line = null;
     int col = 0;
     for (String id : items) {
@@ -177,8 +179,8 @@ final class Projects extends ScrollView {
       if (path == null) continue;
       if (col == 0) {
         line = e.row();
-        list.addView(line, -1, e.d(height + (grid ? 58 : 14)));
-        space(grid ? 10 : 4);
+        list.addView(line, -1, e.d(height + (grid ? Math.max(64, (int) (54 * fontScale)) : 14)));
+        space(grid ? 14 : 8);
       }
       LinearLayout tile = new LinearLayout(e);
       tile.setOrientation(grid ? 1 : 0);
@@ -204,14 +206,14 @@ final class Projects extends ScrollView {
       tag.setMargins(0, 0, e.d(8), e.d(8));
       cover.addView(length, tag);
       LinearLayout detail = e.row();
-      if (grid) tile.addView(detail, -1, e.d(52));
+      if (grid) tile.addView(detail, -1, new LinearLayout.LayoutParams(-1, 0, 1));
       else {
         detail.setPadding(e.d(12), 0, 0, 0);
         e.flex(tile, detail);
       }
       TextView name = text(p.getString("name", "Untitled"), 15, -1);
       name.setGravity(Gravity.CENTER_VERTICAL);
-      name.setSingleLine();
+      name.setMaxLines(2);
       name.setEllipsize(android.text.TextUtils.TruncateAt.END);
       e.flex(detail, name);
       TextView menu = e.button(detail, "", () -> menu(id));

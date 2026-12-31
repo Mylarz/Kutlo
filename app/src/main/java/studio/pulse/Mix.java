@@ -48,12 +48,75 @@ final class Mix {
         .show();
   }
 
+  static int firstAudio(MediaExtractor x) {
+    for (int i = 0; i < x.getTrackCount(); i++) {
+      String mime = x.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+      if (mime != null && mime.startsWith("audio/")) return i;
+    }
+    return -1;
+  }
+
+  static boolean readable(MediaFormat format) {
+    String mime = format.getString(MediaFormat.KEY_MIME);
+    if (mime == null || !mime.startsWith("audio/")) return false;
+    return mime.equals("audio/raw")
+        || new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format) != null;
+  }
+
   static final class Source implements AutoCloseable {
     final MediaExtractor x = new MediaExtractor();
     final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     MediaCodec decoder;
     boolean sent, done;
-    int rate, channels;
+    int rate, channels, bytes;
+    boolean raw, floating;
+    ByteBuffer scratch, pcm;
+
+    void format(MediaFormat f) throws IOException {
+      channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+      rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+      int encoding = f.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+      floating = encoding == AudioFormat.ENCODING_PCM_FLOAT;
+      switch (encoding) {
+        case AudioFormat.ENCODING_PCM_8BIT:
+          bytes = 1;
+          break;
+        case AudioFormat.ENCODING_PCM_16BIT:
+          bytes = 2;
+          break;
+        case AudioFormat.ENCODING_PCM_24BIT_PACKED:
+          bytes = 3;
+          break;
+        case AudioFormat.ENCODING_PCM_32BIT:
+        case AudioFormat.ENCODING_PCM_FLOAT:
+          bytes = 4;
+          break;
+        default:
+          throw new IOException("Unsupported PCM encoding");
+      }
+      if (channels < 1 || channels > 64 || rate < 1) throw new IOException("Invalid PCM format");
+    }
+
+    void normalize(ByteBuffer input) throws IOException {
+      input.order(ByteOrder.LITTLE_ENDIAN);
+      if (bytes == 0 || info.size % (bytes * channels) != 0)
+        throw new IOException("Incomplete audio frame");
+      if (bytes == 2) {
+        data = input;
+        return;
+      }
+      int samples = info.size / bytes;
+      if (pcm == null || pcm.capacity() < samples * 2)
+        pcm = ByteBuffer.allocate(samples * 2).order(ByteOrder.LITTLE_ENDIAN);
+      pcm.clear();
+      for (int i = 0; i < samples; i++)
+        pcm.putShort((short) TrackTime.sample16(input, info.offset + i * bytes, bytes, floating));
+      pcm.flip();
+      data = pcm;
+      info.offset = 0;
+      info.size = samples * 2;
+    }
+
     long origin;
     ByteBuffer data;
     int buffer = -1;
@@ -65,7 +128,12 @@ final class Mix {
         String type = f.getString("mime");
         if (!type.startsWith("audio/")) continue;
         x.selectTrack(i);
-        x.seekTo(Math.max(0, start * 1000L), MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        if (start > 0) x.seekTo(start * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+        if ("audio/raw".equals(type)) {
+          raw = true;
+          format(f);
+          return;
+        }
         decoder = MediaCodec.createDecoderByType(type);
         decoder.configure(f, null, null, 0);
         decoder.start();
@@ -75,6 +143,25 @@ final class Mix {
     }
 
     void next(Editor e) throws Exception {
+      if (raw) {
+        long size = x.getSampleSize();
+        if (size < 0) {
+          done = true;
+          data = null;
+          return;
+        }
+        if (size == 0 || size > 16 * 1024 * 1024) throw new IOException("Invalid WAV packet");
+        if (scratch == null || scratch.capacity() < size)
+          scratch = ByteBuffer.allocateDirect((int) size);
+        scratch.clear();
+        origin = x.getSampleTime();
+        int n = x.readSampleData(scratch, 0);
+        if (n != size) throw new IOException("Incomplete WAV data");
+        info.set(0, n, origin, 0);
+        normalize(scratch);
+        x.advance();
+        return;
+      }
       if (buffer >= 0) {
         decoder.releaseOutputBuffer(buffer, false);
         buffer = -1;
@@ -82,7 +169,8 @@ final class Mix {
         if ((info.flags & 4) != 0) done = true;
       }
       for (int tries = 0; !done; tries++) {
-        if (e.cancel || tries > 1000) throw new IOException("Audio decode interrupted");
+        if ((e != null && e.cancel) || tries > 1000)
+          throw new IOException("Audio decode interrupted");
         int k = sent ? -1 : decoder.dequeueInputBuffer(2000);
         if (k >= 0) {
           int size = x.readSampleData(decoder.getInputBuffer(k), 0);
@@ -97,14 +185,11 @@ final class Mix {
         buffer = decoder.dequeueOutputBuffer(info, 3000);
         if (buffer == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
           MediaFormat f = decoder.getOutputFormat();
-          channels = f.getInteger("channel-count");
-          rate = f.getInteger("sample-rate");
-          if (f.getInteger("pcm-encoding", 2) != 2 || channels < 1 || rate < 1)
-            throw new IOException("Unsupported PCM format");
+          format(f);
         } else if (buffer >= 0) {
           if (info.size > 0) {
             origin = info.presentationTimeUs;
-            data = decoder.getOutputBuffer(buffer).order(ByteOrder.LITTLE_ENDIAN);
+            normalize(decoder.getOutputBuffer(buffer));
             return;
           }
           decoder.releaseOutputBuffer(buffer, false);
@@ -146,8 +231,11 @@ final class Mix {
     MediaMuxer mux = null;
     try (Source a = new Source();
         Source b = new Source()) {
-      if (e.tracks.base != 0) a.open(e, e.uri, e.in);
-      if (e.tracks.song != 0) b.open(e, e.tracks.music.uri, e.in - e.tracks.music.start);
+      boolean external = e.tracks.music.uri != null;
+      int base = external ? e.tracks.base : 100, song = external ? e.tracks.song : 0;
+      if (base != 0) a.open(e, e.uri, e.in);
+      if (song != 0) b.open(e, e.tracks.music.uri, e.in - e.tracks.music.start);
+      if (song != 0 && b.done || !external && a.done) throw new IOException("Audio track missing");
       MediaFormat f = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, 2);
       f.setInteger("aac-profile", MediaCodecInfo.CodecProfileLevel.AACObjectLC);
       f.setInteger("bitrate", 192000);
@@ -168,8 +256,8 @@ final class Mix {
           bytes.clear();
           int count = (int) Math.min(total - first, Math.min(1024, bytes.remaining() / 4));
           java.util.Arrays.fill(sum, 0);
-          a.add(e, sum, first + e.in * 48L, count, e.tracks.base);
-          b.add(e, sum, first + (e.in - e.tracks.music.start) * 48L, count, e.tracks.song);
+          a.add(e, sum, first + e.in * 48L, count, base);
+          b.add(e, sum, first + (e.in - e.tracks.music.start) * 48L, count, song);
           for (int j = 0; j < count * 2; j++)
             bytes.putShort((short) Math.max(-32768, Math.min(32767, sum[j] / 100)));
           sent = count == 0;

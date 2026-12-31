@@ -760,11 +760,17 @@ public class Editor extends Activity {
 
   void choose(int id) {
     pause();
-    startActivityForResult(
+    Intent picker =
         new Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(id == 2 ? "audio/*" : id == 3 ? "video/*" : "*/*"),
-        id);
+            .setType(id == 3 ? "video/*" : "*/*");
+    if (id == 2)
+      picker.putExtra(
+          Intent.EXTRA_MIME_TYPES,
+          new String[] {
+            "audio/*", "application/ogg", "application/x-flac", "application/octet-stream"
+          });
+    startActivityForResult(picker, id);
   }
 
   boolean font(String key) {
@@ -794,14 +800,14 @@ public class Editor extends Activity {
       boolean ok = false;
       try {
         x.setDataSource(this, u, null);
-        for (int i = 0; i < x.getTrackCount(); i++)
-          if ("audio/mp4a-latm".equals(x.getTrackFormat(i).getString("mime"))) ok = true;
+        int audio = Mix.firstAudio(x);
+        ok = audio >= 0 && Mix.readable(x.getTrackFormat(audio));
       } catch (Exception ignored) {
       } finally {
         x.release();
       }
       if (!ok) {
-        toast("Choose an M4A file with AAC audio.");
+        toast("Unreadable audio. Try MP3, WAV, FLAC, M4A or Ogg.");
         return;
       }
     }
@@ -831,10 +837,7 @@ public class Editor extends Activity {
               "Remove overlay"
             }
             : new String[] {
-              "Replace sound with AAC / M4A here",
-              "Move start here",
-              "Restore original sound",
-              "Mix levels"
+              "Replace audio here", "Move start here", "Restore original sound", "Mix levels"
             };
     new ToolPanel(this)
         .setTitle((video ? "Video overlay" : "Soundtrack") + " · " + time(pos))
@@ -2937,56 +2940,153 @@ public class Editor extends Activity {
       return;
     }
     pause();
-    String[] options = {
-      "720p    ·    30 fps",
-      "1080p    ·    30 fps",
-      "1080p    ·    60 fps",
-      "4K    ·    30 fps (GPU only)"
+    new ExportMenu().show();
+  }
+
+  final class ExportMenu {
+    final ToolPanel panel = new ToolPanel(Editor.this).setTitle("Export");
+    final boolean required = tracks.video.uri != null || grade.compatibility();
+    final SharedPreferences defaults = getSharedPreferences("exportOptions", 0);
+    final String[] labels = {"Resolution", "Frame rate", "Quality", "Audio", "Renderer"};
+    final String[][] choices = {
+      {"720p", "1080p", "4K UHD"},
+      {"24 fps", "25 fps", "30 fps", "60 fps"},
+      {"Compact", "Balanced", "High"},
+      {"Include", "Mute"},
+      {"Automatic", "Compatibility"}
     };
-    int[] choice = {0};
-    boolean overlayPresent = tracks.video.uri != null || grade.compatibility();
-    if (overlayPresent) options = Arrays.copyOf(options, 3);
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(1);
-    box.setPadding(d(18), 0, d(18), d(8));
-    CheckBox legacy = new CheckBox(this);
-    legacy.setChecked(overlayPresent);
-    legacy.setEnabled(!overlayPresent);
-    legacy.setText(
-        overlayPresent ? "Compatibility mode for video FX or overlays" : "Use compatibility mode");
-    box.addView(legacy);
-    TextView note = new TextView(this);
-    note.setTextSize(13);
-    note.setPadding(d(6), 0, d(6), 0);
-    note.setText(
-        (overlayPresent ? "" : "GPU acceleration is automatic. ")
-            + "Keep Kutlo open. AAC audio only. Other formats export silently.");
-    box.addView(note);
-    new ToolPanel(this)
-        .setTitle("Export video")
-        .setSingleChoiceItems(
-            options,
-            0,
-            (a, i) -> {
-              choice[0] = i;
-              if (!overlayPresent) {
-                if (i == 3) legacy.setChecked(false);
-                legacy.setEnabled(i != 3);
-              }
-            })
-        .setView(box)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Save MP4", (a, b) -> render(choice[0], legacy.isChecked()))
-        .show();
+    final int[] values = {
+      Math.min(required ? 1 : 2, defaults.getInt("resolution", 1)),
+      defaults.getInt("fps", 2),
+      defaults.getInt("quality", 1),
+      0,
+      required ? 1 : 0
+    };
+    final LinearLayout box = panel.column();
+    int expanded = -1;
+
+    TrackTime.Export settings() {
+      return new TrackTime.Export(
+          vw, vh, values[0], values[1], values[2], values[3] == 1, values[4] == 1);
+    }
+
+    void show() {
+      panel.hideTransport = true;
+      panel
+          .setView(box)
+          .setPositiveButton(
+              "Save MP4",
+              (p, id) -> {
+                defaults
+                    .edit()
+                    .putInt("resolution", values[0])
+                    .putInt("fps", values[1])
+                    .putInt("quality", values[2])
+                    .apply();
+                render(settings());
+              });
+      rebuild();
+      panel.show();
+    }
+
+    void rebuild() {
+      box.removeAllViews();
+      TrackTime.Export config = settings();
+      TextView summary =
+          panel.label(
+              String.format(
+                  Locale.US,
+                  "%d × %d   ·   %.1f Mbps   ·   ~%.1f MB",
+                  config.width,
+                  config.height,
+                  config.bitrate / 1e6,
+                  config.estimateMB(out - in)),
+              13,
+              mint);
+      summary.setGravity(Gravity.CENTER);
+      summary.setPadding(0, d(6), 0, d(14));
+      box.addView(summary);
+      for (int i = 0; i < labels.length; i++) {
+        int slot = i;
+        boolean locked = i == 4 && (required || config.uhd);
+        LinearLayout card = panel.column();
+        card.setBackground(projects.card(Editor.panel));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = d(9);
+        box.addView(card, lp);
+        LinearLayout row = row();
+        row.setPadding(d(16), d(14), d(15), d(14));
+        row.setMinimumHeight(d(54));
+        card.addView(row, -1, -2);
+        TextView title = panel.label(labels[i], 14, -1);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        String selected = choices[i][values[i]];
+        TextView value = panel.label(selected, 14, locked ? 0xffafb5bd : mint);
+        if (!locked)
+          value.setCompoundDrawables(
+              null, null, new Glyph(expanded == i ? "Raise" : "Lower", mint, d(18)), null);
+        value.setCompoundDrawablePadding(d(8));
+        row.addView(value);
+        row.setContentDescription(
+            labels[i]
+                + ", "
+                + selected
+                + (locked ? ", fixed" : expanded == i ? ", expanded" : ", collapsed"));
+        if (!locked)
+          row.setOnClickListener(
+              v -> {
+                expanded = expanded == slot ? -1 : slot;
+                rebuild();
+              });
+        if (expanded != i) continue;
+        for (int j = 0; j < choices[i].length; j++) {
+          if (i == 0 && j == 2 && (required || values[4] == 1) || i == 1 && j == 3 && config.uhd)
+            continue;
+          int option = j;
+          TextView item =
+              button(
+                  card,
+                  choices[i][j],
+                  () -> {
+                    values[slot] = option;
+                    if (values[0] == 2 && values[1] == 3) values[1] = 2;
+                    expanded = -1;
+                    rebuild();
+                  });
+          item.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+          item.setMinHeight(d(48));
+          item.setPadding(d(18), d(10), d(18), d(10));
+          item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+          item.setTextColor(values[i] == j ? mint : 0xffced1d6);
+          if (values[i] == j)
+            item.setCompoundDrawables(null, null, new Glyph("Done", mint, d(18)), null);
+        }
+        card.post(
+            () -> {
+              if (card.getParent() == box) panel.scroller.smoothScrollTo(0, card.getTop());
+            });
+      }
+      String note =
+          required
+              ? "Overlays or selected effects require compatibility mode."
+              : config.uhd
+                  ? "4K uses the GPU and supports up to 30 fps."
+                  : config.compatibility
+                      ? "Select Automatic to enable 4K."
+                      : "Automatic uses the GPU when supported.";
+      TextView footer =
+          panel.label(
+              note + " Output is limited to the source dimensions. Size is estimated.",
+              13,
+              0xffbfc3cc);
+      footer.setPadding(d(8), d(6), d(8), d(12));
+      box.addView(footer);
+    }
   }
 
   volatile boolean cancel;
 
-  void render(int preset, boolean compatibility) {
-    if (preset == 3 && (compatibility || tracks.video.uri != null || grade.compatibility())) {
-      toast("4K requires automatic GPU export without overlays or compatibility FX.");
-      return;
-    }
+  void render(TrackTime.Export settings) {
     pause();
     busy = true;
     cancel = false;
@@ -3041,7 +3141,7 @@ public class Editor extends Activity {
                 file =
                     Encoder.write(
                         this,
-                        preset,
+                        settings,
                         (phase, done, total) ->
                             runOnUiThread(
                                 () -> {
@@ -3074,8 +3174,7 @@ public class Editor extends Activity {
                                   if (phase.equals("Saving video…"))
                                     dialog.getButton(-2).setEnabled(false);
                                 }),
-                        audio,
-                        compatibility);
+                        audio);
               } catch (Exception | OutOfMemoryError ex) {
                 android.util.Log.e("Kutlo", "Export", ex);
                 error =
@@ -3124,7 +3223,11 @@ public class Editor extends Activity {
                           .setTitle("Export failed")
                           .setMessage(
                               reason + "\n\nCheck free space and access to the source files.")
-                          .setPositiveButton("Retry at 720p", (a, i) -> render(0, true))
+                          .setPositiveButton(
+                              "Retry at 720p",
+                              (a, i) ->
+                                  render(
+                                      new TrackTime.Export(vw, vh, 0, 2, 1, settings.mute, true)))
                           .setNegativeButton("Close", null)
                           .show();
                   });

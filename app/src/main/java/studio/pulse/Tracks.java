@@ -205,69 +205,24 @@ class Tracks {
     int ms = e.duration, offset = music.uri == null ? 0 : music.start;
     new Thread(
             () -> {
-              MediaExtractor x = new MediaExtractor();
-              MediaCodec decoder = null;
-              try {
-                x.setDataSource(e, source, null);
-                for (int i = 0; i < x.getTrackCount(); i++) {
-                  MediaFormat f = x.getTrackFormat(i);
-                  String type = f.getString("mime");
-                  if (!type.startsWith("audio/")) continue;
-                  x.selectTrack(i);
-                  decoder = MediaCodec.createDecoderByType(type);
-                  decoder.configure(f, null, null, 0);
-                  decoder.start();
-                  break;
-                }
-                if (decoder == null) return;
-                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                boolean sent = false;
+              try (Mix.Source reader = new Mix.Source()) {
+                reader.open(e, source, 0);
+                if (reader.done) return;
                 float[] bins = new float[720], levels = new float[Math.min(360000, ms / 10 + 1)];
-                int stalls = 0,
-                    rate = 44100,
-                    channels = 2,
-                    encoding = AudioFormat.ENCODING_PCM_16BIT;
-                while (id == generation && ++stalls < 500) {
-                  int k = sent ? -1 : decoder.dequeueInputBuffer(3000);
-                  if (k >= 0) {
-                    int size = x.readSampleData(decoder.getInputBuffer(k), 0);
-                    long time = x.getSampleTime();
-                    if (size < 0 || time >= (ms - offset) * 1000L) {
-                      decoder.queueInputBuffer(k, 0, 0, 0, 4);
-                      sent = true;
-                    } else {
-                      decoder.queueInputBuffer(k, 0, size, time, 0);
-                      x.advance();
-                    }
-                  }
-                  int n = decoder.dequeueOutputBuffer(info, 3000);
-                  if (n == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    MediaFormat fmt = decoder.getOutputFormat();
-                    rate = fmt.getInteger("sample-rate");
-                    channels = fmt.getInteger("channel-count");
-                    encoding =
-                        fmt.getInteger(
-                            MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
-                    if (encoding != AudioFormat.ENCODING_PCM_16BIT
-                        && encoding != AudioFormat.ENCODING_PCM_FLOAT) return;
-                  }
-                  if (n >= 0) {
-                    stalls = 0;
-                    ByteBuffer b = decoder.getOutputBuffer(n).order(ByteOrder.LITTLE_ENDIAN);
-                    TrackTime.analyze(
-                        b,
-                        info.offset,
-                        info.size,
-                        channels,
-                        rate,
-                        encoding == AudioFormat.ENCODING_PCM_FLOAT,
-                        offset * 1000L + info.presentationTimeUs,
-                        ms,
-                        bins,
-                        levels);
-                    decoder.releaseOutputBuffer(n, false);
-                    if ((info.flags & 4) != 0) break;
-                  }
+                while (id == generation && !reader.done) {
+                  reader.next(null);
+                  if (reader.done || reader.origin >= (ms - offset) * 1000L) break;
+                  TrackTime.analyze(
+                      reader.data,
+                      reader.info.offset,
+                      reader.info.size,
+                      reader.channels,
+                      reader.rate,
+                      false,
+                      offset * 1000L + reader.origin,
+                      ms,
+                      bins,
+                      levels);
                 }
                 e.runOnUiThread(
                     () -> {
@@ -278,9 +233,6 @@ class Tracks {
                       }
                     });
               } catch (Exception ignored) {
-              } finally {
-                if (decoder != null) decoder.release();
-                x.release();
               }
             },
             "Waveform")

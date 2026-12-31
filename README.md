@@ -1,6 +1,12 @@
-# Kutlo Beta 0.10.1 for Android 10+
+# Kutlo Beta 0.11 for Android 10+
 
-Install over 0.10 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.10.1 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.11 audio and export
+
+Use Audio to choose MP3, PCM WAV, FLAC, M4A or other audio supported by your Android extractor, player and decoder. Waveform analysis and MP4 conversion share a PCM reader. Original files stay unchanged. Project ZIPs include the original soundtrack. Compatible AAC passes through. Other formats and volume mixes get a stereo 48 kHz AAC conversion before video export, which takes extra time.
+
+Export expands one setting at a time. Choose 720p, 1080p or GPU-only 4K. Frame rates include 24, 25, 30 and 60 fps, with 4K limited to 30. Select Compact, Balanced or High quality and check the actual dimensions, target bitrate and estimated size. Estimates assume 192 kbps for included audio and exclude container overhead. Audio starts enabled on each visit. Resolution, frame rate and quality persist. Renderer starts on Automatic unless an overlay or effect requires compatibility.
 
 ## 0.10.1 fixes
 
@@ -22,7 +28,7 @@ Choose half, one, two or four beats. Apply fills the trim in both directions. At
 - FX opens the base video and up to 24 timed adjustments. Each adjustment starts at the playhead and covers up to three seconds by default. Tap an FX strip at the desired time and choose Start here or End here. Overlapping values add and clamp. Use Save preset to store a reusable stack.
 - The GPU export path supports exposure, warmth, contrast, saturation, camera push, shake, RGB split and chromatic aberration. Directional blur, wave displacement, VHS, grain, 3D tilt and overlays use compatibility export. 4K30 is GPU only, capped at the source resolution and dependent on hardware. Try 1080p if unsupported.
 - Overlay adds oval and diamond masks, zoom and slide, adjustable transition durations, slow or fast center speed ramps, and green or blue chroma key.
-- After adding an AAC soundtrack, open Audio and Mix levels. Raising the original level or changing the soundtrack level mixes both to stereo AAC. Default replacement still copies AAC directly. One main video, one muted overlay, original audio and one soundtrack are supported.
+- After adding a soundtrack, open Audio and Mix levels. Raising the original level or changing the soundtrack level mixes both to stereo AAC. Default replacement copies compatible AAC directly. One main video, one muted overlay, original audio and one soundtrack are supported.
 - Project menu offers Save project ZIP and Recover previous edit as copy. ZIPs contain full source media including parts outside the trim. Share only media you intend to distribute. Custom fonts require reimport. Recovery restores the last prior caption, timing and trim state with current media. Import project ZIP creates a new local copy.
 
 ## Basic editing
@@ -35,7 +41,7 @@ Open a short local video. Drag across the timeline to scrub. Pinch to zoom aroun
 
 Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Words (even intervals), or Glow. Switch Invert on to fill the letters with inverted footage. The text panel previews the complete phrase while editing. Drag directly on the preview to position the selected layer. Under More, choose Start position and drag, then End position and drag. The bottom tools change with your selected layer. Layers lists all captions, including overlapping ones.
 
-Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30, 1080p60 or eligible 4K30. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
+Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Export converts other supported audio to AAC. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
 
 ## Editing on the timeline
 
@@ -73,7 +79,7 @@ Select a caption and move the playhead inside it. Use Key to save scale, rotatio
 
 Tap the mint V1 row to select the base video or a purple caption to select its text. Small dots indicate saved word timings. Drag to scrub. The lower rows show the video overlay and decoded audio peaks.
 
-- Audio imports one AAC soundtrack in an M4A container at the playhead. It replaces the original sound by default. Outside the track the result is silent. Choose Restore original sound to remove it.
+- Audio imports one supported soundtrack at the playhead. It replaces the original sound by default. Outside the track the result is silent. Choose Restore original sound to remove it.
 - Overlay adds one muted clip at the playhead. Choose Size and position to place it in a corner or the center. Each added track runs to its own end or the base trim boundary. Move start here changes the offset.
 - Effects applies to the selected caption. Import a local TTF or OTF, invert the footage inside letters, or add motion blur to moving text. In Easing graph drag the left or right side vertically to change the two curve controls. The time coordinates stay fixed.
 - Keep source media and fonts available. Track changes save directly and are outside the caption and trim undo history. Preview uses separate players, so check the saved file for sync. Inversion reads preview frames and may reduce playback speed.
@@ -93,10 +99,13 @@ Undo and redo retain up to 50 edits while the draft is open. Duplicate starts a 
 
 ## Phone checks before release
 
+Try MP3, WAV, FLAC and M4A at a nonzero offset. Check playback, waveform, reopening a project ZIP, and MP4 audio sync at the beginning and end. Repeat with both mixer channels active, then with Mute. Check dropdowns and project cards with large text.
+
+
 Check 120 BPM with the first beat at 250 ms, yielding 250, 750 and 1250 ms. Undo and reopen the project. Compare the preview against an export with grouped animated words, keying, a timed grade, mixed audio, and a separate GPU-only 4K test. Export a project ZIP, import it, and verify the source files and timings. These device checks remain outstanding.
 
 
-Install over Kutlo Beta 0.9, open an existing project, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
+Install over Kutlo Beta 0.10.1, open an existing project, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
 
 ## Build
 Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME and run gradle :app:assembleDebug from this folder. The supplied APK was built directly with Android SDK tools and a separate test key. A locally signed build requires uninstalling the test APK first, which removes local projects.
