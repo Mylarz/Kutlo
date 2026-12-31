@@ -19,7 +19,7 @@ final class ToolPanel {
   final TextView title, message;
   final Map<Integer, TextView> actions = new HashMap<>();
   final ScrollView scroller;
-  boolean keyframing, home, cancelable = true, expanded;
+  boolean hideTransport, home, cancelable = true, expanded;
   Runnable cancelled, closed;
 
   ToolPanel(Editor owner) {
@@ -255,7 +255,7 @@ final class ToolPanel {
       e.projects.requestApplyInsets();
     } else {
       e.timeline.setVisibility(expanded ? View.GONE : View.VISIBLE);
-      e.dock.setVisibility(expanded ? View.GONE : View.VISIBLE);
+      e.dockScroll.setVisibility(expanded ? View.GONE : View.VISIBLE);
       e.expand.setVisibility(View.VISIBLE);
       e.top.setVisibility(View.VISIBLE);
       e.transport.setVisibility(View.VISIBLE);
@@ -285,14 +285,14 @@ final class ToolPanel {
       expanded = e.wide;
       e.expand.setVisibility(View.INVISIBLE);
       e.timeline.setVisibility(View.GONE);
-      e.dock.setVisibility(View.GONE);
+      e.dockScroll.setVisibility(View.GONE);
       e.top.setVisibility(View.GONE);
       boolean exclusive =
-          !cancelable || e.selected != null && e.selected.take != null || keyframing;
+          !cancelable || e.selected != null && e.selected.take != null || hideTransport;
       if (exclusive) e.transport.setVisibility(View.GONE);
       int height = e.getResources().getConfiguration().screenHeightDp;
       int size =
-          exclusive && !keyframing ? 260 : Math.min(385, Math.max(240, (int) (height * .45f)));
+          exclusive && !hideTransport ? 260 : Math.min(385, Math.max(240, (int) (height * .45f)));
       if (height < 550) size = Math.min(size, (int) (height * .55f));
       e.root.addView(page, -1, e.d(size));
     }

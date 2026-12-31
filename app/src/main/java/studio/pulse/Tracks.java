@@ -13,9 +13,14 @@ class Tracks {
   final Looks looks;
   final Layer music = new Layer(false), video = new Layer(true);
   volatile int generation;
-  float[] peaks;
+  float[] peaks, energy;
   float fraction = .42f, aspect = 1;
-  int corner = 1;
+  int corner = 1, base = 0, song = 100;
+
+  void volume(int original, int added) {
+    if (e.ready) e.player.setVolume(original / 100f, original / 100f);
+    if (music.mp != null) music.mp.setVolume(added / 100f, added / 100f);
+  }
 
   Tracks(Editor owner) {
     e = owner;
@@ -35,7 +40,8 @@ class Tracks {
           }
 
           public void onSurfaceTextureUpdated(SurfaceTexture s) {
-            if (Art.inverted(e.cues, e.pos)) e.overlay.invalidate();
+            if (looks.special() || e.grade.active(e.pos) || Art.inverted(e.cues, e.pos))
+              e.overlay.invalidate();
           }
 
           public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {}
@@ -96,13 +102,14 @@ class Tracks {
       uri = u;
       start = offset;
       if (!picture) {
-        e.player.setVolume(0, 0);
+        e.player.setVolume(base / 100f, base / 100f);
         wave();
       }
       try {
         mp = new MediaPlayer();
         lastRate = 1;
         mp.setDataSource(e, u);
+        if (!picture) mp.setVolume(song / 100f, song / 100f);
         if (picture) {
           mp.setVolume(0, 0);
           bind();
@@ -187,12 +194,12 @@ class Tracks {
     generation++;
     music.clear();
     video.clear();
-    peaks = null;
+    peaks = energy = null;
   }
 
   void wave() {
     int id = ++generation;
-    peaks = null;
+    peaks = energy = null;
     e.timeline.invalidate();
     Uri source = music.uri == null ? e.uri : music.uri;
     int ms = e.duration, offset = music.uri == null ? 0 : music.start;
@@ -215,7 +222,7 @@ class Tracks {
                 if (decoder == null) return;
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
                 boolean sent = false;
-                float[] bins = new float[720];
+                float[] bins = new float[720], levels = new float[Math.min(360000, ms / 10 + 1)];
                 int stalls = 0, rate = 44100, channels = 2;
                 while (id == generation && ++stalls < 500) {
                   int k = sent ? -1 : decoder.dequeueInputBuffer(3000);
@@ -244,6 +251,11 @@ class Tracks {
                           offset * 1000L
                               + info.presentationTimeUs
                               + j * 500000L / (channels * rate);
+                      int tick = (int) (us / 10000);
+                      if (tick >= 0 && tick < levels.length) {
+                        float sample = b.getShort(info.offset + j) / 32768f;
+                        levels[tick] += sample * sample;
+                      }
                       int index = TrackTime.bin(us, ms, bins.length);
                       if (index >= 0 && index < bins.length)
                         bins[index] =
@@ -257,6 +269,7 @@ class Tracks {
                 e.runOnUiThread(
                     () -> {
                       if (id == generation) {
+                        energy = levels;
                         peaks = bins;
                         e.timeline.invalidate();
                       }

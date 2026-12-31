@@ -175,6 +175,57 @@ class Timing {
         && moved.start == 170
         && moved.end == 1381
         && moved.keys.containsKey(500);
+    java.util.TreeSet<Integer> grid = TrackTime.grid(120, 1250, 0, 1800, 1);
+    assert grid.toString().equals("[250, 750, 1250, 1750]");
+    assert TrackTime.grid(120, 0, 0, 1000, .5).size() == 4;
+    assert TrackTime.grid(120, 0, 0, 1000, 2).size() == 1;
+    assert TrackTime.grid(128.5, 0, 0, 600001, 1).last() == 600000;
+    for (double invalid : new double[] {0, Double.NaN, Double.POSITIVE_INFINITY, -3, 401}) {
+      try {
+        TrackTime.grid(invalid, 0, 0, 1000, 1);
+        throw new AssertionError();
+      } catch (IllegalArgumentException expected) {
+      }
+    }
+    float[] pulse = new float[1500];
+    assert TrackTime.detect(pulse, 0, 15000) == null;
+    for (int i = 17; i < pulse.length; i += 50) pulse[i] = 1;
+    int[] detected = TrackTime.detect(pulse, 0, 15000);
+    assert detected[0] == 1200 && detected[1] == 170;
+    float[] fractional = new float[9000];
+    for (int j = 0; j < 190; j++) fractional[11 + (int) Math.round(j * 6000d / 128.5)] = 1;
+    int[] refined = TrackTime.detect(fractional, 0, 90000);
+    assert Math.abs(refined[0] - 1285) <= 1 && Math.abs(refined[1] - 110) <= 10
+        : java.util.Arrays.toString(refined);
+    Cue lyric = new Cue("one two three", 200, 1400);
+    assert lyric.align(grid) && lyric.at(750).equals("one two") && lyric.wordStart(2) == 1250;
+    assert !lyric.align(new java.util.TreeSet<>()) && lyric.taps[2] == 1250;
+    Cue leader = new Cue("anchor", 0, 2000);
+    leader.keys.put(500, new float[] {.75f, .6f, 150, 0, 80});
+    lyric.parent = leader;
+    assert !leader.canParent(lyric) && !leader.canParent(leader);
+    assert lyric.pose(500)[2] == 150 && lyric.pose(500)[4] == 80;
+    for (int mode = 3; mode <= 4; mode++) {
+      int prev = -1;
+      for (int t = 0; t <= 1000; t++) {
+        int sample = TrackTime.source(t, 1000, mode);
+        assert sample >= prev && sample < 1000;
+        prev = sample;
+      }
+      assert prev == 999;
+    }
+    assert TrackTime.rate(500, 1000, 3) == .25f;
+    assert TrackTime.rate(500, 1000, 4) == 1.75f;
+    java.util.List<Cue> stamped =
+        Cue.lrc("[ar:test]\n[00:02.30]second\n[00:00.5]first\n[00:03.050]", 250, 0, 10000, null);
+    assert stamped.size() == 2
+        && stamped.get(0).start == 750
+        && stamped.get(0).end == 2550
+        && stamped.get(1).end == 3300;
+    Cue attack = new Cue("one two", 0, 1000);
+    assert !attack.alignAudio(new float[101]);
+    assert attack.alignAudio(pulse) && attack.taps[0] == 170 && attack.taps[1] == 670;
+    assert lyric.follows(leader) && !leader.follows(lyric);
     System.out.println("Timing checks passed");
   }
 }

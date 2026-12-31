@@ -10,6 +10,8 @@ class Cue {
   float a = 0, b = 1;
 
   void styleFrom(Cue src) {
+    animation = src.animation;
+    accent = src.accent;
     size = src.size;
     color = src.color;
     glow = src.glow;
@@ -60,7 +62,128 @@ class Cue {
   int glow = 23, spacing;
   final java.util.TreeMap<Integer, float[]> keys = new java.util.TreeMap<>();
 
+  int animation, accent = 0xffffc38e;
+  final java.util.TreeSet<Integer> highlights = new java.util.TreeSet<>();
+  Cue parent;
+  boolean group;
+
+  boolean follows(Cue root) {
+    for (Cue p = parent; p != null; p = p.parent) if (p == root) return true;
+    return false;
+  }
+
+  static java.util.ArrayList<Cue> lrc(String source, int offset, int begin, int end, Cue template) {
+    java.util.TreeMap<Integer, String> sorted = new java.util.TreeMap<>();
+    java.util.regex.Pattern stamp =
+        java.util.regex.Pattern.compile("\\[(\\d{1,3}):([0-5]\\d)(?:[.:](\\d{1,3}))?\\]");
+    for (String row : source.split("[\\r\\n]+")) {
+      java.util.regex.Matcher m = stamp.matcher(row);
+      String text = m.replaceAll("").trim();
+      m.reset();
+      while (m.find()) {
+        String fraction = m.group(3);
+        int ms =
+            offset
+                + Integer.parseInt(m.group(1)) * 60000
+                + Integer.parseInt(m.group(2)) * 1000
+                + (fraction == null ? 0 : Integer.parseInt((fraction + "000").substring(0, 3)));
+        sorted.put(ms, text);
+      }
+    }
+    java.util.ArrayList<Cue> list = new java.util.ArrayList<>();
+    for (java.util.Map.Entry<Integer, String> row : sorted.entrySet()) {
+      int start = Math.max(row.getKey(), begin);
+      Integer next = sorted.higherKey(row.getKey());
+      int stop = next == null ? Math.min(end, row.getKey() + 4000) : Math.min(end, next);
+      if (row.getValue().isEmpty() || stop <= start) continue;
+      Cue q = new Cue(row.getValue(), start, stop);
+      if (template != null) q.styleFrom(template);
+      list.add(q);
+    }
+    if (list.isEmpty())
+      throw new IllegalArgumentException(
+          "Paste timestamped lines like [00:01.25] Text inside the trim.");
+    return list;
+  }
+
+  boolean alignAudio(float[] bins) {
+    int n = words().length;
+    if (bins == null || end - start < n * 60 || end > bins.length * 10L) return false;
+    boolean found = false;
+    int[] hits = new int[n];
+    double interval = (end - start) / (double) n;
+    for (int j = 0; j < n; j++) {
+      int target = start + (int) (interval * j), span = (int) (interval * .45);
+      int pos = target;
+      double best = 0;
+      for (int k = Math.max(1, (target - span + 9) / 10);
+          k < bins.length && k * 10 <= target + span;
+          k++) {
+        if (k * 10 < start || k * 10 >= end) continue;
+        double score =
+            (Math.sqrt(bins[k]) - Math.sqrt(bins[k - 1]))
+                * (1 - Math.abs(k * 10 - target) / (double) (span + 1));
+        if (score > best) {
+          best = score;
+          pos = k * 10;
+          found = true;
+        }
+      }
+      if (j > 0 && pos <= hits[j - 1]) return false;
+      hits[j] = pos;
+    }
+    if (!found) return false;
+    taps = hits;
+    style = 1;
+    return true;
+  }
+
+  boolean canParent(Cue candidate) {
+    int depth = 0;
+    for (Cue p = candidate; p != null; p = p.parent) if (p == this || ++depth > 16) return false;
+    return true;
+  }
+
+  boolean align(java.util.NavigableSet<Integer> beats) {
+    int[] times = new int[words().length];
+    int n = 0;
+    for (int b : beats.subSet(start, true, end, false)) {
+      times[n++] = b;
+      if (n == times.length) {
+        taps = times;
+        style = 1;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  int wordStart(int index) {
+    if (timed()) return taps[index];
+    return start + (int) ((long) (end - start) * index / words().length);
+  }
+
   float[] pose(int t) {
+    return pose(t, 0);
+  }
+
+  float[] pose(int t, int depth) {
+    float[] value = local(t);
+    if (parent != null && depth < 16) {
+      float[] p = parent.pose(t, depth + 1);
+      double angle = Math.toRadians(p[3]),
+          dx = (value[0] - parent.x) * p[2] / 100,
+          dy = (value[1] - parent.y) * p[2] / 100;
+      value[0] = p[0] + (float) (Math.cos(angle) * dx - Math.sin(angle) * dy);
+      value[1] = p[1] + (float) (Math.sin(angle) * dx + Math.cos(angle) * dy);
+      value[2] *= p[2] / 100;
+      value[3] += p[3];
+      value[4] *= p[4] / 100;
+    }
+    return value;
+  }
+
+  float[] local(int t) {
     float u = progress(t);
     float[] base = {x + (x2 - x) * u, y + (y2 - y) * u, 100, 0, 100};
     if (keys.isEmpty()) return base;
@@ -171,6 +294,7 @@ class Cue {
   }
 
   String at(int t) {
+    if (group) return "";
     if (take != null) return prefix(take.size);
     if (t < start || t >= end) return "";
     if (style != 1) return line;

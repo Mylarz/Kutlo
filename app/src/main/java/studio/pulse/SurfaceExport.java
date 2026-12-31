@@ -23,10 +23,20 @@ final class SurfaceExport implements AutoCloseable {
   static final String FRAGMENT =
       "#extension GL_OES_EGL_image_external : require\n"
           + "precision highp float; varying vec2 videoUV; varying vec2 textUV; uniform"
-          + " samplerExternalOES movie; uniform sampler2D caption; uniform int mode; void main(){"
-          + " if(mode==0){gl_FragColor=texture2D(movie,videoUV);}else{vec4"
-          + " t=texture2D(caption,textUV);"
-          + " if(mode==2)t.rgb=(vec3(1.)-texture2D(movie,videoUV).rgb)*t.a; gl_FragColor=t;} }";
+          + " samplerExternalOES movie; uniform sampler2D caption; uniform int mode;uniform vec4"
+          + " grade;uniform vec4 move;uniform float fringe;vec3 adjust(vec3 col){float"
+          + " luma=dot(col,vec3(.213,.715,.072));vec3 rgb=mix(vec3(luma),col,1.+grade.z);return"
+          + " clamp((rgb-128./255.)*(1.+grade.y)+128./255.+grade.x+vec3(grade.w,0.,-grade.w),0.,1.);}vec3"
+          + " sampleVideo(){vec2"
+          + " uv=vec2(.5)+(videoUV-vec2(.5)-move.xy)/(1.+move.z);if(move.w==0.&&fringe==0.)return"
+          + " adjust(texture2D(movie,uv).rgb);vec3"
+          + " r=adjust(texture2D(movie,uv+vec2(move.w,0.)).rgb);vec3"
+          + " g=adjust(texture2D(movie,vec2(.5)+(uv-.5)/(1.+fringe)).rgb);vec3"
+          + " b=adjust(texture2D(movie,vec2(.5)+(uv-.5-vec2(move.w,0.))/(1.+2.*fringe)).rgb);return"
+          + " vec3(r.r,g.g,b.b);}void main(){"
+          + " if(mode==0){gl_FragColor=vec4(sampleVideo(),1.);}else{vec4"
+          + " t=texture2D(caption,textUV); if(mode==2)t.rgb=(vec3(1.)-sampleVideo())*t.a;"
+          + " gl_FragColor=t;} }";
   static final int EXTERNAL = GLES11Ext.GL_TEXTURE_EXTERNAL_OES;
   EGLDisplay display = EGL_NO_DISPLAY;
   EGLContext context = EGL_NO_CONTEXT;
@@ -40,7 +50,7 @@ final class SurfaceExport implements AutoCloseable {
   final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
   MediaCodec decoder;
   boolean inputDone, outputDone, haveImage, allocated;
-  int pending = -1, mode, transform;
+  int pending = -1, mode, transform, gradeLocation, moveLocation, fringeLocation;
   Bitmap pixels;
   Canvas canvas;
   Cue cached;
@@ -122,6 +132,9 @@ final class SurfaceExport implements AutoCloseable {
     glUniform1i(glGetUniformLocation(program, "caption"), 1);
     mode = glGetUniformLocation(program, "mode");
     transform = glGetUniformLocation(program, "st");
+    gradeLocation = glGetUniformLocation(program, "grade");
+    moveLocation = glGetUniformLocation(program, "move");
+    fringeLocation = glGetUniformLocation(program, "fringe");
     glGenTextures(2, textures, 0);
     for (int i = 1; i >= 0; i--) {
       int type = i == 0 ? EXTERNAL : GL_TEXTURE_2D;
@@ -201,6 +214,24 @@ final class SurfaceExport implements AutoCloseable {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(EXTERNAL, textures[0]);
     glUniformMatrix4fv(transform, 1, false, matrix, 0);
+    int time = (int) (t / 1000);
+    if (e.grade.active(time)) {
+      int[] v = e.grade.at(time);
+      float shake = v[4] / 1800f;
+      float u = (time - e.in) / (float) Math.max(1, e.out - e.in);
+      glUniform4f(gradeLocation, v[0] * 1.35f / 255, v[1] / 110f, v[2] / 100f, v[3] * .55f / 255);
+      glUniform4f(
+          moveLocation,
+          (float) Math.sin(time * .053) * shake,
+          (float) Math.cos(time * .074) * shake,
+          2 * shake + v[11] * u * .008f,
+          v[5] * .00035f);
+      glUniform1f(fringeLocation, v[6] * .0002f);
+    } else {
+      glUniform4f(gradeLocation, 0, 0, 0, 0);
+      glUniform4f(moveLocation, 0, 0, 0, 0);
+      glUniform1f(fringeLocation, 0);
+    }
     glDisable(GL_BLEND);
     glUniform1i(mode, 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -211,7 +242,12 @@ final class SurfaceExport implements AutoCloseable {
       if (text.isEmpty()) continue;
       glActiveTexture(GL_TEXTURE1);
       glBindTexture(GL_TEXTURE_2D, textures[1]);
-      if (cached != q || !text.equals(cachedText) || q.motion || !q.keys.isEmpty()) {
+      if (cached != q
+          || !text.equals(cachedText)
+          || q.animation != 0
+          || q.parent != null
+          || q.motion
+          || !q.keys.isEmpty()) {
         pixels.eraseColor(Color.TRANSPARENT);
         Art.draw(canvas, Collections.singletonList(q), ms, null, q.invert);
         if (!allocated) {

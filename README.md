@@ -1,6 +1,24 @@
-# Kutlo Beta 0.9 for Android 10+
+# Kutlo Beta 0.10 for Android 10+
 
-Install over 0.8 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.9 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## Beat grid
+
+Place the playhead on a known beat. Tap BPM on the main toolbar or hold the beat icon. Enter 20 to 400 BPM, tap the tempo, or try Detect after the waveform appears. Detect estimates a steady pulse from up to 90 seconds of decoded audio. It can pick half or double tempo. The playhead option uses the estimated offset after detection. Reopen BPM to return to the playhead anchor.
+
+Choose half, one, two or four beats. Apply fills the trim in both directions. At 120 BPM one beat is 500 ms. The grid rounds each absolute timestamp separately to avoid accumulated drift. Turn off Replace to keep existing markers. Clear beats only affects the current trim. Undo and redo include beat edits.
+
+## Motion, lyrics and effects
+
+- Lyrics accepts timestamped LRC text relative to the soundtrack. The audio attacks option starts with evenly spaced lines and estimates word timing from nearby sound peaks. It cannot recognize sung words. Use Tap sync for vocals over busy backing tracks.
+- Caption Effects offers six word animations, individual accent words, beat-to-word timing, parent transforms and four reusable style slots. Highlighting switches off inversion. Use Layers to group captions or insert editable caption compositions from another project. Imported groups are independent copies. Long press a group and drag to shift its children. Key applies motion across the group.
+- FX opens the base video and up to 24 timed adjustments. Each adjustment starts at the playhead and covers up to three seconds by default. Tap an FX strip at the desired time and choose Start here or End here. Overlapping values add and clamp. Use Save preset to store a reusable stack.
+- The GPU export path supports exposure, warmth, contrast, saturation, camera push, shake, RGB split and chromatic aberration. Directional blur, wave displacement, VHS, grain, 3D tilt and overlays use compatibility export. 4K30 is GPU only, capped at the source resolution and dependent on hardware. Try 1080p if unsupported.
+- Overlay adds oval and diamond masks, zoom and slide, adjustable transition durations, slow or fast center speed ramps, and green or blue chroma key.
+- After adding an AAC soundtrack, open Audio and Mix levels. Raising the original level or changing the soundtrack level mixes both to stereo AAC. Default replacement still copies AAC directly. One main video, one muted overlay, original audio and one soundtrack are supported.
+- Project menu offers Save project ZIP and Recover previous edit as copy. ZIPs contain full source media including parts outside the trim. Share only media you intend to distribute. Custom fonts require reimport. Recovery restores the last prior caption, timing and trim state with current media. Import project ZIP creates a new local copy.
+
+## Basic editing
 
 Choose Lyrics to paste one caption per line. Even spacing fills the remaining trim from the playhead. Beat markers start each line on a marker, ending the last on the following marker or trim end. Undo removes the batch together.
 
@@ -10,7 +28,7 @@ Open a short local video. Drag across the timeline to scrub. Pinch to zoom aroun
 
 Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Words (even intervals), or Glow. Switch Invert on to fill the letters with inverted footage. The text panel previews the complete phrase while editing. Drag directly on the preview to position the selected layer. Under More, choose Start position and drag, then End position and drag. The bottom tools change with your selected layer. Layers lists all captions, including overlapping ones.
 
-Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30 or 1080p60. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
+Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Only AAC audio is copied. Choose 720p30, 1080p30, 1080p60 or eligible 4K30. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
 
 ## Editing on the timeline
 
@@ -24,7 +42,7 @@ Kutlo stores each project separately on this device. Choose New project to impor
 
 ## Accelerated export
 
-For standard dynamic range clips with optional captions, Kutlo tries sequential MediaCodec decoding into a SurfaceTexture. OpenGL ES composites caption textures directly onto the H.264 encoder surface. Inverted captions use the video texture as a color source. The app caches the last static caption until its displayed words change.
+For standard dynamic range clips with optional captions, Kutlo tries sequential MediaCodec decoding into a SurfaceTexture. OpenGL ES composites caption textures directly onto the H.264 encoder surface. Inverted captions use the video texture as a color source. The app caches the last static caption until its displayed words change. Animated and parented captions redraw each frame.
 
 A second video overlay uses the compatibility renderer. Unsupported HDR and failures during accelerated export retry in compatibility mode. Selecting compatibility in the export dialog skips the GPU attempt. Both paths use the same timeline, audio copying and MP4 checks. Time estimates are based on submitted frames and do not include finalization.
 
@@ -40,7 +58,7 @@ Select Join clips on the project screen. Choose multiple files, use the arrows t
 
 ## Markers and caption keyframes
 
-Tap Beat during playback to mark the current time. Tap within 45 ms of a marker to remove it. Use Previous marker and Next marker in Trim or More to jump between beats, cuts and selected keyframes. Beat markers save directly outside undo history.
+Tap Beat during playback to mark the current time. Tap within 45 ms of a marker to remove it. Use Previous marker and Next marker in Trim or More to jump between beats, cuts and selected keyframes. Beat markers are undoable.
 
 Select a caption and move the playhead inside it. Use Key to save scale, rotation and opacity. Drag the caption at the saved time to place it. Add more points to interpolate between them using the easing graph. The caption returns to its base transform at the end. Letter spacing and glow radius apply across the entire caption. Select Glow in Edit for the radius control to have an effect.
 
@@ -48,7 +66,7 @@ Select a caption and move the playhead inside it. Use Key to save scale, rotatio
 
 Tap the mint V1 row to select the base video or a purple caption to select its text. Small dots indicate saved word timings. Drag to scrub. The lower rows show the video overlay and decoded audio peaks.
 
-- Audio imports one AAC soundtrack in an M4A container at the playhead. It replaces the original sound throughout the project. Outside the track the result is silent. Choose Restore original sound to remove it.
+- Audio imports one AAC soundtrack in an M4A container at the playhead. It replaces the original sound by default. Outside the track the result is silent. Choose Restore original sound to remove it.
 - Overlay adds one muted clip at the playhead. Choose Size and position to place it in a corner or the center. Each added track runs to its own end or the base trim boundary. Move start here changes the offset.
 - Effects applies to the selected caption. Import a local TTF or OTF, invert the footage inside letters, or add motion blur to moving text. In Easing graph drag the left or right side vertically to change the two curve controls. The time coordinates stay fixed.
 - Keep source media and fonts available. Track changes save directly and are outside the caption and trim undo history. Preview uses separate players, so check the saved file for sync. Inversion reads preview frames and may reduce playback speed.
@@ -68,7 +86,10 @@ Undo and redo retain up to 50 edits while the draft is open. Duplicate starts a 
 
 ## Phone checks before release
 
-Install over Kutlo Beta 0.7, open an existing project, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
+Check 120 BPM with the first beat at 250 ms, yielding 250, 750 and 1250 ms. Undo and reopen the project. Compare the preview against an export with grouped animated words, keying, a timed grade, mixed audio, and a separate GPU-only 4K test. Export a project ZIP, import it, and verify the source files and timings. These device checks remain outstanding.
+
+
+Install over Kutlo Beta 0.9, open an existing project, sync a multiline phrase, undo and redo it, reopen the app, and compare the preview with a short export for each preset. Check portrait rotation, AAC sync and export cancellation.
 
 ## Build
 Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME and run gradle :app:assembleDebug from this folder. The supplied APK was built directly with Android SDK tools and a separate test key. A locally signed build requires uninstalling the test APK first, which removes local projects.

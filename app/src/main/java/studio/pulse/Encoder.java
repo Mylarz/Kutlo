@@ -48,11 +48,11 @@ class Encoder {
   static Uri write(
       Editor e, int preset, Progress progress, boolean[] hasAudio, boolean compatibility)
       throws Exception {
-    if (!compatibility && e.tracks.video.uri == null) {
+    if (!compatibility && e.tracks.video.uri == null && !e.grade.compatibility()) {
       try {
         return render(e, preset, progress, hasAudio, true);
       } catch (Exception failure) {
-        if (e.cancel) throw failure;
+        if (e.cancel || preset == 3) throw failure;
         android.util.Log.w("Kutlo", "GPU export failed, switching to compatibility", failure);
         progress.report("Retrying in compatibility mode…", 0, 0);
       }
@@ -75,6 +75,7 @@ class Encoder {
     MediaCodec codec = null;
     MediaMuxer mux = null;
     MediaExtractor audio = new MediaExtractor();
+    java.io.File mixed = null;
     try (ParcelFileDescriptor fd = cr.openFileDescriptor(dest, "rw");
         MediaMetadataRetriever src = new MediaMetadataRetriever();
         MediaMetadataRetriever pip = new MediaMetadataRetriever();
@@ -82,15 +83,21 @@ class Encoder {
       if (!fast) src.setDataSource(e, e.uri);
       Tracks.Layer video = e.tracks.video, music = e.tracks.music;
       if (video.uri != null) pip.setDataSource(e, video.uri);
-      audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
       long offset = music.uri == null ? 0 : music.start * 1000L;
+      if (music.uri != null && (e.tracks.base != 0 || e.tracks.song != 100)) {
+        progress.report("Mixing soundtrack…", 0, 0);
+        mixed = java.io.File.createTempFile("mix", ".m4a", e.getCacheDir());
+        Mix.render(e, mixed);
+        audio.setDataSource(mixed.getPath());
+        offset = e.in * 1000L;
+      } else audio.setDataSource(e, music.uri == null ? e.uri : music.uri, null);
       int fps = preset == 2 ? 60 : 30;
       float scale =
           Math.min(
               1,
               Math.min(
-                  (preset == 0 ? 1280f : 1920f) / Math.max(e.vw, e.vh),
-                  (preset == 0 ? 720f : 1080f) / Math.min(e.vw, e.vh)));
+                  (preset == 0 ? 1280f : preset == 3 ? 3840f : 1920f) / Math.max(e.vw, e.vh),
+                  (preset == 0 ? 720f : preset == 3 ? 2160f : 1080f) / Math.min(e.vw, e.vh)));
       int w = Math.max(16, Math.round(e.vw * scale / 8) * 8),
           h = Math.max(16, Math.round(e.vh * scale / 8) * 8);
       MediaFormat fmt = MediaFormat.createVideoFormat("video/avc", w, h);
@@ -99,7 +106,9 @@ class Encoder {
           fast
               ? MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
               : MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-      fmt.setInteger("bitrate", preset == 0 ? 5000000 : preset == 1 ? 10000000 : 16000000);
+      fmt.setInteger(
+          "bitrate",
+          preset == 0 ? 5000000 : preset == 1 ? 10000000 : preset == 3 ? 40000000 : 16000000);
       fmt.setInteger("frame-rate", fps);
       fmt.setInteger("i-frame-interval", 1);
       progress.report("Starting H.264 encoder…", 0, 0);
@@ -153,7 +162,8 @@ class Encoder {
               else {
                 Bitmap b = frames.get(t);
                 if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
-                c.drawBitmap(b, null, rect, paint);
+                if (e.grade.active((int) (t / 1000))) e.grade.draw(c, b, (int) (t / 1000));
+                else c.drawBitmap(b, null, rect, paint);
                 frames.release(b);
                 int ms = (int) (t / 1000);
                 if (video.uri != null && video.visible(ms)) {
@@ -256,6 +266,7 @@ class Encoder {
     } finally {
       if (codec != null) codec.release();
       audio.release();
+      if (mixed != null) mixed.delete();
       if (mux != null)
         try {
           mux.release();

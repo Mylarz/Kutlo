@@ -105,7 +105,7 @@ final class Projects extends ScrollView {
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
     e.flex(brand, new View(e));
-    TextView beta = text("BETA  0.8", 11, 0xffb1b5bc);
+    TextView beta = text("BETA  0.10", 11, 0xffb1b5bc);
     beta.setLetterSpacing(.08f);
     brand.addView(beta);
     space(22);
@@ -128,7 +128,9 @@ final class Projects extends ScrollView {
       v.setCompoundDrawablePadding(e.d(5));
       v.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, 2);
     }
-    space(30);
+    TextView load = e.button(list, "Import project ZIP", e.archive::pick);
+    load.setTextColor(mint);
+    space(10);
     ArrayList<String> items = ids();
     LinearLayout header = e.row();
     list.addView(header, -1, e.d(48));
@@ -250,8 +252,18 @@ final class Projects extends ScrollView {
     new ToolPanel(e)
         .setTitle(name)
         .setItems(
-            new String[] {"Rename", "Duplicate"},
+            new String[] {
+              "Rename", "Duplicate", "Save project ZIP", "Recover previous edit as copy"
+            },
             (d, i) -> {
+              if (i == 2) {
+                e.archive.saveProject(id);
+                return;
+              }
+              if (i == 3 && !p.contains("recovery")) {
+                e.toast("No earlier edit saved.");
+                return;
+              }
               if (i == 0) {
                 EditText input = new EditText(e);
                 input.setSingleLine();
@@ -279,7 +291,19 @@ final class Projects extends ScrollView {
                   if (value instanceof Integer) copy.putInt(k, (Integer) value);
                   if (value instanceof Float) copy.putFloat(k, (Float) value);
                 }
-                copy.putString("name", name + " copy").apply();
+                if (i == 3)
+                  try {
+                    org.json.JSONArray state = new org.json.JSONArray(p.getString("recovery", ""));
+                    copy.putInt("in", state.getInt(0))
+                        .putInt("out", state.getInt(1))
+                        .putString("layers", state.getString(2))
+                        .putString("beats", state.getString(3))
+                        .remove("recovery");
+                  } catch (Exception ex) {
+                    e.toast("Recovery unavailable.");
+                    return;
+                  }
+                copy.putString("name", name + (i == 3 ? " recovered" : " copy")).apply();
                 ArrayList<String> items = ids();
                 items.add(0, key);
                 index.edit().putString("ids", String.join(",", items)).apply();

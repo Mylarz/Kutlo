@@ -63,6 +63,21 @@ final class Glyph extends Drawable {
       case "Pause":
         s = "M5 4H10V20H5ZM14 4H19V20H14Z";
         break;
+      case "Shift":
+        s = "M2 12H22M7 7L2 12L7 17M17 7L22 12L17 17";
+        break;
+      case "Ungroup":
+        s = "M9 3H3V9M15 3H21V9M9 21H3V15M15 21H21V15";
+        break;
+      case "Curve":
+        s = "M3 21C16 21 8 3 21 3";
+        break;
+      case "FX":
+        s = "M4 5H20M4 12H20M4 19H20M8 3V7M16 10V14M10 17V21";
+        break;
+      case "BPM":
+        s = "M2 12H6L9 4L14 20L17 12H22";
+        break;
       case "Beat":
         s = "M2 12H7L10 4L14 20L17 12H22";
         break;

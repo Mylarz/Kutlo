@@ -41,3 +41,12 @@ for mode,want in enumerate([(10,25,40),(100,80,40),(245,230,215)]):
  rgb=tuple(glReadPixels(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE)[:3])
  print(mode,rgb)
  assert all(abs(a-b)<=1 for a,b in zip(want,rgb))
+
+# Color grading must also affect the source of inverted captions.
+glUniform4f(u('grade'),20/255,0,0,0)
+for mode,want in [(0,(30,45,60)),(1,(100,80,40)),(2,(225,210,195))]:
+ glUniform1i(u('mode'),mode)
+ glDrawArrays(GL_TRIANGLE_STRIP,0,4)
+ rgb=tuple(glReadPixels(1,1,1,1,GL_RGBA,GL_UNSIGNED_BYTE)[:3])
+ print("grade",mode,rgb)
+ assert all(abs(a-b)<=1 for a,b in zip(want,rgb))

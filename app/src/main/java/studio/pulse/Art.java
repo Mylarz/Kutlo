@@ -67,9 +67,36 @@ class Art {
         }
         y -= (lines.length - 1) * step / 2 + (p.ascent() + p.descent()) / 2;
         p.setAlpha(Math.round((i == 0 ? 255 : 12 + (samples - i) * 5) * pose[4] / 100));
+        int word = 0;
         for (String l : lines) {
-          c.drawText(l, x, y, p);
-          if (i == 0 && q.style == 2) c.drawText(l, x, y, p);
+          if ((q.animation == 0 && q.highlights.isEmpty()) || q.take != null) {
+            c.drawText(l, x, y, p);
+            if (i == 0 && q.style == 2) c.drawText(l, x, y, p);
+          } else {
+            float left = x - p.measureText(l) / 2;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+").matcher(l);
+            int color = p.getColor(), alpha = p.getAlpha();
+            while (m.find()) {
+              float center = left + p.measureText(l, 0, m.start()) + p.measureText(m.group()) / 2;
+              float f =
+                  q.animation == 0
+                      ? 0
+                      : Math.max(0, Math.min(1, 1 - (t - q.wordStart(word)) / 210f));
+              c.save();
+              if (q.animation == 1) c.scale(1 + .36f * f, 1 + .36f * f, center, y - step * .35f);
+              if (q.animation == 2) c.translate(0, step * f * .65f);
+              if (q.animation == 4) c.translate(-step * f, 0);
+              if (q.animation == 5) c.rotate(-35 * f, center, y - step * .35f);
+              if (q.animation == 6) c.scale(1 - .8f * f, 1 - .8f * f, center, y - step * .35f);
+              if (!mask && !q.invert && q.highlights.contains(word)) p.setColor(q.accent);
+              p.setAlpha(Math.round(alpha * (q.animation >= 2 && q.animation <= 5 ? 1 - f : 1)));
+              c.drawText(m.group(), center, y, p);
+              p.setColor(color);
+              p.setAlpha(alpha);
+              c.restore();
+              word++;
+            }
+          }
           y += step;
         }
         c.restore();
