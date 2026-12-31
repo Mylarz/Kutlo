@@ -146,6 +146,35 @@ class Timing {
     moved.keys.clear();
     moved.trimKeepingTiming(300, 1200);
     assert moved.start == 170 && moved.end == 1381 && moved.timed();
+    java.util.List<Cue> even = Cue.lines(" first \r\n \nlast ", 100, 1101, null, null);
+    assert even.size() == 2 && even.get(0).line.equals("first");
+    assert even.get(0).start == 100 && even.get(0).end == 600;
+    assert even.get(1).start == 600 && even.get(1).end == 1101;
+    java.util.TreeSet<Integer> beats =
+        new java.util.TreeSet<>(java.util.Arrays.asList(10, 200, 600, 850, 1500));
+    Cue look = even.get(0);
+    look.size = 17;
+    look.style = 2;
+    look.invert = true;
+    java.util.List<Cue> synced = Cue.lines("a\nb", 100, 1100, beats, look);
+    assert synced.get(0).start == 200 && synced.get(0).end == 600;
+    assert synced.get(1).start == 600 && synced.get(1).end == 850;
+    assert synced.get(1).size == 17 && synced.get(1).invert;
+    assert Cue.lines("a\nb", 100, 800, beats, null).get(1).end == 800;
+    for (String invalid : new String[] {" ", "a\nb\nc", "a\nb"}) {
+      try {
+        Cue.lines(invalid, 100, invalid.equals("a\nb") ? 650 : 800, beats, null);
+        throw new AssertionError();
+      } catch (IllegalArgumentException expected) {
+      }
+    }
+    moved.keys.put(500, new float[] {.2f, .3f, 100, 0, 100});
+    moved.styleFrom(look);
+    assert moved.size == 17 && moved.invert && moved.style == 1 && moved.timed();
+    assert moved.taps[1] == 1380
+        && moved.start == 170
+        && moved.end == 1381
+        && moved.keys.containsKey(500);
     System.out.println("Timing checks passed");
   }
 }

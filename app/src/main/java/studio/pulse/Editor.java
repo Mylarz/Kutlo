@@ -14,7 +14,9 @@ import org.json.*;
 
 public class Editor extends Activity {
   static final int mint = 0xff78e4c0, panel = 0xff222326, bg = 0xff121315;
-  LinearLayout root;
+  LinearLayout root, top, transport;
+  FrameLayout shell;
+  ToolPanel active;
   FrameLayout stage, frame;
   TextureView texture;
   View overlay;
@@ -99,7 +101,7 @@ public class Editor extends Activity {
     root = new LinearLayout(this);
     root.setOrientation(1);
     root.setBackgroundColor(bg);
-    FrameLayout shell = new FrameLayout(this);
+    shell = new FrameLayout(this);
     shell.addView(root);
     projects = new Projects(this);
     shell.addView(projects);
@@ -113,7 +115,7 @@ public class Editor extends Activity {
               i.getSystemWindowInsetBottom() + d(6));
           return i;
         });
-    LinearLayout top = row();
+    top = row();
     root.addView(top, -1, d(52));
     TextView title =
         heading =
@@ -179,7 +181,7 @@ public class Editor extends Activity {
     frame.addView(overlay);
     overlay.setOnTouchListener(new Transform());
     stage.addOnLayoutChangeListener((v, a, b1, c, f, g, h, i, j) -> fit());
-    LinearLayout bar = row();
+    LinearLayout bar = transport = row();
     root.addView(bar, -1, d(52));
     clock =
         button(
@@ -244,6 +246,7 @@ public class Editor extends Activity {
   boolean wide;
 
   void expandPreview() {
+    if (active != null) return;
     wide = !wide;
     overlay.invalidate();
     timeline.setVisibility(wide ? View.GONE : View.VISIBLE);
@@ -295,6 +298,18 @@ public class Editor extends Activity {
     }
     int t = pos;
     float[] values = q.pose(t);
+    float[] savedKey = q.keys.get(t);
+    int oldGlow = q.glow, oldSpacing = q.spacing;
+    ToolPanel keyPanel = new ToolPanel(this);
+    keyPanel.keyframing = true;
+    keyPanel.closed =
+        () -> {
+          if (savedKey == null) q.keys.remove(t);
+          else q.keys.put(t, savedKey);
+          q.glow = oldGlow;
+          q.spacing = oldSpacing;
+          overlay.invalidate();
+        };
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(1);
     box.setPadding(d(20), 0, d(20), 0);
@@ -317,6 +332,14 @@ public class Editor extends Activity {
           new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int n, boolean user) {
               caption.setText(names[i] + "    " + (n + low[i]) + (i == 1 ? "°" : "%"));
+              if (user) {
+                if (i < 3) {
+                  values[i + 2] = n + low[i];
+                  q.keys.put(t, values);
+                } else if (i == 3) q.glow = n + low[i];
+                else q.spacing = n + low[i];
+                overlay.invalidate();
+              }
             }
 
             public void onStartTrackingTouch(SeekBar s) {}
@@ -329,7 +352,7 @@ public class Editor extends Activity {
     }
     ScrollView scroll = new ScrollView(this);
     scroll.addView(box);
-    new AlertDialog.Builder(this)
+    keyPanel
         .setTitle("Keyframe   " + time(t))
         .setMessage(
             "Save, then drag the caption to set its position. Glow and spacing apply to the entire"
@@ -371,6 +394,10 @@ public class Editor extends Activity {
 
   @Override
   public void onBackPressed() {
+    if (active != null) {
+      active.cancel();
+      return;
+    }
     if (busy) return;
     if (wide) {
       expandPreview();
@@ -465,7 +492,7 @@ public class Editor extends Activity {
     }
 
     public boolean onTouch(View v, MotionEvent event) {
-      if (!ready || busy || wide) return false;
+      if (!ready || busy || wide || active != null) return false;
       int a = event.getActionMasked();
       if (a == MotionEvent.ACTION_DOWN) {
         pause();
@@ -645,6 +672,10 @@ public class Editor extends Activity {
     }
     pause();
     Tracks.Layer layer = video ? tracks.video : tracks.music;
+    if (layer.uri == null) {
+      choose(video ? 3 : 2);
+      return;
+    }
     String[] options =
         video
             ? new String[] {
@@ -657,9 +688,9 @@ public class Editor extends Activity {
             : new String[] {
               "Replace sound with AAC / M4A here", "Move start here", "Restore original sound"
             };
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle((video ? "Video overlay" : "Soundtrack") + " · " + time(pos))
-        .setItems(
+        .setGrid(
             options,
             (a, i) -> {
               if (i == 0) {
@@ -690,27 +721,28 @@ public class Editor extends Activity {
   void placement() {
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(1);
-    Spinner corner = new Spinner(this);
-    corner.setAdapter(
-        new ArrayAdapter<String>(
+    int[] corner = {tracks.corner};
+    box.addView(
+        ToolPanel.choices(
             this,
-            android.R.layout.simple_spinner_dropdown_item,
-            new String[] {"Top left", "Top right", "Bottom left", "Bottom right", "Center"}));
-    corner.setSelection(tracks.corner);
-    box.addView(corner, -1, d(52));
+            new String[] {"Top left", "Top right", "Bottom left", "Bottom right", "Center"},
+            corner,
+            0),
+        -1,
+        d(54));
     SeekBar size = new SeekBar(this);
     size.setMin(12);
     size.setMax(100);
     size.setProgress(Math.round(tracks.fraction * 100));
     size.setContentDescription("Overlay size");
     box.addView(size, -1, d(56));
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle("Overlay placement")
         .setView(box)
         .setPositiveButton(
             "Apply",
             (a, i) -> {
-              tracks.corner = corner.getSelectedItemPosition();
+              tracks.corner = corner[0];
               tracks.fraction = size.getProgress() / 100f;
               tracks.layout();
               saveMedia();
@@ -727,7 +759,7 @@ public class Editor extends Activity {
       return;
     }
     Cue q = selected;
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle("Text effects")
         .setItems(
             new String[] {
@@ -791,6 +823,7 @@ public class Editor extends Activity {
           }
 
           public boolean onTouchEvent(MotionEvent e) {
+            getParent().requestDisallowInterceptTouchEvent(true);
             float y = Math.max(0, Math.min(1, 1 - e.getY() / getHeight()));
             if (e.getX() < getWidth() / 2) curve.a = y;
             else curve.b = y;
@@ -824,7 +857,7 @@ public class Editor extends Activity {
           curve.a = curve.b = 1;
           plot.invalidate();
         });
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle("Position easing")
         .setMessage("Drag either half vertically. Set Start and End positions to see the motion.")
         .setView(box)
@@ -1125,7 +1158,7 @@ public class Editor extends Activity {
     pause();
     LinearLayout items = new LinearLayout(this);
     items.setOrientation(1);
-    Dialog dialog = sheet("Layers", items);
+    ToolPanel dialog = new ToolPanel(this).setTitle("Layers").setView(items);
     for (int idx = cues.size() - 1; idx >= 0; idx--) {
       Cue q = cues.get(idx);
       int i = idx;
@@ -1436,6 +1469,7 @@ public class Editor extends Activity {
     if (selected == null) {
       tool("Layers", this::layers);
       tool("Text", () -> edit(null));
+      tool("Lyrics", this::lyricLines);
       tool("Audio", () -> media(false));
       tool("Overlay", () -> media(true));
       tool("Trim", this::more);
@@ -1455,6 +1489,118 @@ public class Editor extends Activity {
     }
   }
 
+  Cue styleClipboard;
+
+  void copyStyle() {
+    styleClipboard = new Cue("", 0, 1);
+    styleClipboard.styleFrom(selected);
+    toast("Style copied. Select another caption and choose More › Paste style.");
+  }
+
+  void pasteStyle(boolean all) {
+    if (styleClipboard == null) {
+      toast("Copy a caption style first.");
+      return;
+    }
+    if (all) for (Cue q : cues) q.styleFrom(styleClipboard);
+    else selected.styleFrom(styleClipboard);
+    update();
+    save();
+  }
+
+  void snapToBeat() {
+    int start = selected.start;
+    Integer before = beats.floor(start), after = beats.ceiling(start);
+    if (before == null && after == null) {
+      toast("Add a beat marker first.");
+      return;
+    }
+    int target =
+        before == null
+            ? after
+            : after == null ? before : start - before <= after - start ? before : after;
+    if ((long) target + selected.end - start > duration) {
+      toast("The caption would extend past the video.");
+      return;
+    }
+    selected.moveTo(target);
+    seek(target);
+    save();
+  }
+
+  void lyricLines() {
+    pause();
+    int start = Math.max(in, pos);
+    if (start >= out) {
+      toast("Move the playhead inside the video trim.");
+      return;
+    }
+    ToolPanel panel = new ToolPanel(this).setTitle("Add lyrics");
+    LinearLayout box = panel.column();
+    EditText text = new EditText(this);
+    text.setGravity(Gravity.TOP | Gravity.START);
+    text.setMinLines(3);
+    text.setMaxLines(5);
+    text.setHint("Paste lyrics here, one caption per line");
+    text.setTextSize(15);
+    text.setBackground(projects.card(0xff242629));
+    text.setPadding(d(14), d(12), d(14), d(12));
+    text.setOnTouchListener(
+        (v, a) -> {
+          if (v.canScrollVertically(-1) || v.canScrollVertically(1))
+            v.getParent().requestDisallowInterceptTouchEvent(true);
+          return false;
+        });
+    box.addView(text, -1, -2);
+    int[] mode = {0};
+    box.addView(
+        ToolPanel.choices(this, new String[] {"Even spacing", "Beat markers"}, mode, 0), -1, d(52));
+    CheckBox style = new CheckBox(this);
+    style.setText("Use copied caption style");
+    style.setChecked(styleClipboard != null);
+    if (styleClipboard != null) box.addView(style);
+    int count = beats.subSet(start, true, out, false).size();
+    TextView hint =
+        panel.label(
+            "Even spacing fills "
+                + time(start)
+                + " to "
+                + time(out)
+                + ". Beat timing starts each line on the next marker. "
+                + count
+                + " markers available.",
+            13,
+            0xffb1b5bc);
+    hint.setPadding(d(8), 0, d(8), d(10));
+    box.addView(hint);
+    panel.setView(box).setPositiveButton("Add lines", null).show();
+    panel
+        .getButton(-1)
+        .setOnClickListener(
+            v -> {
+              try {
+                ArrayList<Cue> lines =
+                    Cue.lines(
+                        text.getText().toString(),
+                        start,
+                        out,
+                        mode[0] == 1 ? beats : null,
+                        style.isChecked() ? styleClipboard : null);
+                panel.dismiss();
+                cues.addAll(lines);
+                selected = lines.get(0);
+                tail = false;
+                seek(selected.start);
+                save();
+                toast(lines.size() + " captions added");
+              } catch (IllegalArgumentException ex) {
+                hint.setTextColor(0xffffb58e);
+                hint.setText(ex.getMessage());
+                panel.scroller.post(() -> panel.scroller.fullScroll(View.FOCUS_DOWN));
+              }
+            });
+  }
+
   void more() {
     pause();
     String[] options =
@@ -1470,11 +1616,15 @@ public class Editor extends Activity {
               "Start position",
               "End position",
               "Duplicate caption",
-              "Delete caption"
+              "Delete caption",
+              "Copy style",
+              "Paste style",
+              "Style all captions",
+              "Snap to beat"
             };
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle(selected == null ? "Video" : "Caption")
-        .setItems(
+        .setGrid(
             options,
             (a, i) -> {
               if (i < 2) mark(i == 0);
@@ -1486,7 +1636,11 @@ public class Editor extends Activity {
                 save();
               } else if (i < 6) anchor(i == 5);
               else if (i == 6) duplicate();
-              else {
+              else if (i == 8) copyStyle();
+              else if (i == 9) pasteStyle(false);
+              else if (i == 10) pasteStyle(true);
+              else if (i == 11) snapToBeat();
+              else if (i == 7) {
                 cues.remove(selected);
                 selected = null;
                 update();
@@ -2013,15 +2167,12 @@ public class Editor extends Activity {
     }
     int begin = Math.max(in, q.start - 1200);
     Cue.Take take = q.record(begin, out);
-    Dialog dialog = new Dialog(this);
+    ToolPanel dialog = new ToolPanel(this).setTitle("Tap sync");
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(1);
     box.setPadding(d(14), d(12), d(14), d(12));
     box.setBackgroundColor(panel);
-    dialog.setContentView(box);
-    Window window = dialog.getWindow();
-    window.setGravity(Gravity.BOTTOM);
-    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    dialog.setView(box);
     TextView info = button(box, "", () -> {});
     info.setTextSize(13);
     info.setLayoutParams(new LinearLayout.LayoutParams(-1, d(40)));
@@ -2042,7 +2193,7 @@ public class Editor extends Activity {
           tap.setText("Start playback");
           info.setText("Tap each word as you hear it");
         };
-    button(row, "Cancel", dialog::dismiss);
+
     button(row, "Retry", reset);
     button(
         row,
@@ -2107,8 +2258,8 @@ public class Editor extends Activity {
             dialog.dismiss();
           } else refresh.run();
         });
-    dialog.setOnDismissListener(
-        a -> {
+    dialog.closed =
+        () -> {
           tap.removeCallbacks(watch);
           q.take = null;
           if (ready && !isDestroyed()) {
@@ -2119,10 +2270,9 @@ public class Editor extends Activity {
               toggle();
             }
           }
-        });
+        };
     reset.run();
     dialog.show();
-    window.setLayout(-1, -2);
   }
 
   void save() {
@@ -2248,7 +2398,7 @@ public class Editor extends Activity {
         (overlayPresent ? "" : "GPU acceleration is automatic. ")
             + "Keep Kutlo open. AAC audio only. Other formats export silently.");
     box.addView(note);
-    new AlertDialog.Builder(this)
+    new ToolPanel(this)
         .setTitle("Export video")
         .setSingleChoiceItems(options, 0, (a, i) -> choice[0] = i)
         .setView(box)
@@ -2260,6 +2410,7 @@ public class Editor extends Activity {
   volatile boolean cancel;
 
   void render(int preset, boolean compatibility) {
+    pause();
     busy = true;
     cancel = false;
     root.setKeepScreenOn(true);
@@ -2276,8 +2427,8 @@ public class Editor extends Activity {
     body.addView(progress, -1, d(32));
     TextView elapsed = new TextView(this);
     body.addView(elapsed);
-    AlertDialog dialog =
-        new AlertDialog.Builder(this)
+    ToolPanel dialog =
+        new ToolPanel(this)
             .setTitle("Exporting MP4")
             .setView(body)
             .setCancelable(false)
@@ -2364,7 +2515,7 @@ public class Editor extends Activity {
                     if (isDestroyed()) return;
                     dialog.dismiss();
                     if (saved != null) {
-                      new AlertDialog.Builder(this)
+                      new ToolPanel(this)
                           .setTitle("Export complete")
                           .setMessage(
                               "Saved to Movies/Kutlo"
@@ -2392,7 +2543,7 @@ public class Editor extends Activity {
                           .show();
                     } else if (cancel) toast("Export cancelled");
                     else
-                      new AlertDialog.Builder(this)
+                      new ToolPanel(this)
                           .setTitle("Export failed")
                           .setMessage(
                               reason + "\n\nCheck free space and access to the source files.")

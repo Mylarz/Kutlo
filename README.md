@@ -1,4 +1,10 @@
-# Kutlo Beta 0.8 for Android 10+
+# Kutlo Beta 0.9 for Android 10+
+
+Install over 0.8 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+Choose Lyrics to paste one caption per line. Even spacing fills the remaining trim from the playhead. Beat markers start each line on a marker, ending the last on the following marker or trim end. Undo removes the batch together.
+
+Select a caption and open More to copy a style. Paste it onto another caption or apply it to all captions. Recorded word timings stay intact. Snap to beat moves a caption with its word taps and keyframes.
 
 Open a short local video. Drag across the timeline to scrub. Pinch to zoom around the fixed playhead. Drag up or down to find other layers. Select Trim for video or More for captions to set in and out points. Select Main video in Layers to trim the whole export. Tap the time display to jump to the trim start.
 

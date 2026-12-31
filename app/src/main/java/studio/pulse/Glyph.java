@@ -43,6 +43,9 @@ final class Glyph extends Drawable {
       case "Lower":
         s = "M6 10L12 16L18 10";
         break;
+      case "Forward":
+        s = "M9 5L16 12L9 19";
+        break;
       case "Back":
         s = "M15 5 L8 12 L15 19";
         break;
@@ -62,6 +65,11 @@ final class Glyph extends Drawable {
         break;
       case "Beat":
         s = "M2 12H7L10 4L14 20L17 12H22";
+        break;
+      case "Lyrics":
+        s =
+            "M4 5H20M4 10H15M4 15H11M4 20H9M19 11V18M19 11L22 12M19 18Q19 22 15 21Q12 19 15 17Q18"
+                + " 16 19 18";
         break;
       case "Text":
         s = "M4 8V5H20V8M12 5V20M8 20H16";

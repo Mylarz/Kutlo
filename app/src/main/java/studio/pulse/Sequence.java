@@ -41,8 +41,8 @@ final class Sequence {
     list.setOrientation(1);
     ScrollView scroll = new ScrollView(e);
     scroll.addView(list);
-    AlertDialog dialog =
-        new AlertDialog.Builder(e)
+    ToolPanel dialog =
+        new ToolPanel(e)
             .setTitle("Arrange clips")
             .setMessage(
                 "Use clips with matching resolution, rotation and codec settings. All clips need"
@@ -51,8 +51,7 @@ final class Sequence {
             .setView(scroll)
             .setNeutralButton("+ Add", (d, i) -> pick())
             .setNegativeButton("Cancel", (d, i) -> items.clear())
-            .setPositiveButton("Join", null)
-            .create();
+            .setPositiveButton("Join", null);
     for (int j = 0; j < items.size(); j++) {
       int i = j;
       LinearLayout row = e.row();
@@ -97,7 +96,7 @@ final class Sequence {
               })
           .setContentDescription("Remove clip");
     }
-    dialog.setOnCancelListener(d -> items.clear());
+    dialog.cancelled = items::clear;
     dialog.show();
     dialog
         .getButton(-1)
@@ -115,8 +114,8 @@ final class Sequence {
   void run() {
     e.busy = true;
     stop = false;
-    AlertDialog progress =
-        new AlertDialog.Builder(e)
+    ToolPanel progress =
+        new ToolPanel(e)
             .setTitle("Joining clips")
             .setMessage("Preparing…")
             .setCancelable(false)
@@ -169,7 +168,7 @@ final class Sequence {
     return true;
   }
 
-  String join(File file, AlertDialog progress) throws Exception {
+  String join(File file, ToolPanel progress) throws Exception {
     MediaMuxer mux = new MediaMuxer(file.toString(), 0);
     MediaFormat[] first = new MediaFormat[2];
     int[] target = {-1, -1};

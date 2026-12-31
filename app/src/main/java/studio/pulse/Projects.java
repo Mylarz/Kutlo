@@ -247,7 +247,7 @@ final class Projects extends ScrollView {
   void menu(String id) {
     SharedPreferences p = store(id);
     String name = p.getString("name", "Untitled");
-    new AlertDialog.Builder(e)
+    new ToolPanel(e)
         .setTitle(name)
         .setItems(
             new String[] {"Rename", "Duplicate"},
@@ -257,7 +257,7 @@ final class Projects extends ScrollView {
                 input.setSingleLine();
                 input.setText(name);
                 input.selectAll();
-                new AlertDialog.Builder(e)
+                new ToolPanel(e)
                     .setTitle("Project name")
                     .setView(input)
                     .setPositiveButton(

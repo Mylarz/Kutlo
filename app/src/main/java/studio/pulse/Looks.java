@@ -98,24 +98,18 @@ final class Looks {
       {"Color · Original", "Black and white", "Amber", "Cool blue", "Vivid"}
     };
     int[] selected = {speed, mask, transition, grade};
-    Spinner[] menus = new Spinner[4];
-    for (int i = 0; i < 4; i++) {
-      Spinner v = menus[i] = new Spinner(e);
-      v.setAdapter(
-          new ArrayAdapter<String>(e, android.R.layout.simple_spinner_dropdown_item, options[i]));
-      v.setSelection(selected[i]);
-      box.addView(v, -1, e.d(55));
-    }
-    new AlertDialog.Builder(e)
+    for (int j = 0; j < options.length; j++)
+      box.addView(ToolPanel.choices(e, options[j], selected, j), -1, e.d(52));
+    new ToolPanel(e)
         .setTitle("Overlay effects")
         .setView(box)
         .setPositiveButton(
             "Apply",
             (a, i) -> {
-              speed = menus[0].getSelectedItemPosition();
-              mask = menus[1].getSelectedItemPosition();
-              transition = menus[2].getSelectedItemPosition();
-              grade = menus[3].getSelectedItemPosition();
+              speed = selected[0];
+              mask = selected[1];
+              transition = selected[2];
+              grade = selected[3];
               apply();
               e.saveMedia();
               e.seek(Math.min(e.duration - 1, tr.video.start + Math.min(400, tr.video.length / 2)));

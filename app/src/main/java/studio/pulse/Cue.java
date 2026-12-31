@@ -8,6 +8,55 @@ class Cue {
   boolean blur, invert;
   String font = "";
   float a = 0, b = 1;
+
+  void styleFrom(Cue src) {
+    size = src.size;
+    color = src.color;
+    glow = src.glow;
+    spacing = src.spacing;
+    font = src.font;
+    blur = src.blur;
+    invert = src.invert;
+    // A synchronized caption must still reveal words at its recorded times.
+    style = timed() ? 1 : src.style;
+  }
+
+  static java.util.ArrayList<Cue> lines(
+      String source, int from, int to, java.util.NavigableSet<Integer> markers, Cue template) {
+    java.util.ArrayList<String> words = new java.util.ArrayList<>();
+    for (String line : source.split("\r\n|\r|\n")) {
+      String clean = line.trim();
+      if (!clean.isEmpty()) words.add(clean);
+    }
+    int count = words.size();
+    if (count == 0) throw new IllegalArgumentException("Enter at least one line.");
+    if (from >= to || count * 100L > to - from)
+      throw new IllegalArgumentException("Move the playhead earlier or use fewer lines.");
+    int[] boundaries = new int[count + 1];
+    if (markers == null) {
+      for (int i = 0; i <= count; i++)
+        boundaries[i] = from + (int) ((long) (to - from) * i / count);
+    } else {
+      java.util.Iterator<Integer> it = markers.subSet(from, true, to, false).iterator();
+      for (int i = 0; i < count; i++) {
+        if (!it.hasNext())
+          throw new IllegalArgumentException(
+              "Add one beat marker per line or choose Even spacing.");
+        boundaries[i] = it.next();
+      }
+      boundaries[count] = it.hasNext() ? it.next() : to;
+    }
+    java.util.ArrayList<Cue> result = new java.util.ArrayList<>();
+    for (int i = 0; i < count; i++) {
+      if (boundaries[i + 1] - boundaries[i] < 100)
+        throw new IllegalArgumentException("Keep at least 0.1 seconds between caption boundaries.");
+      Cue q = new Cue(words.get(i), boundaries[i], boundaries[i + 1]);
+      if (template != null) q.styleFrom(template);
+      result.add(q);
+    }
+    return result;
+  }
+
   int glow = 23, spacing;
   final java.util.TreeMap<Integer, float[]> keys = new java.util.TreeMap<>();
 
