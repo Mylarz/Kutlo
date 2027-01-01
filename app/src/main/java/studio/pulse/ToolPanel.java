@@ -256,6 +256,7 @@ final class ToolPanel {
     if (home) {
       e.projects.setVisibility(View.VISIBLE);
       e.projects.requestApplyInsets();
+      e.projects.visibleCovers();
     } else {
       e.timeline.setVisibility(expanded ? View.GONE : View.VISIBLE);
       e.dockScroll.setVisibility(expanded ? View.GONE : View.VISIBLE);
@@ -299,6 +300,7 @@ final class ToolPanel {
       if (height < 550) size = Math.min(size, (int) (height * .55f));
       e.root.addView(page, -1, e.d(size));
     }
+    Projects.enter(page, e.d(home ? 10 : 16), 0, 185);
     return this;
   }
 }

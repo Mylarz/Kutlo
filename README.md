@@ -1,6 +1,12 @@
-# Kutlo Beta 0.15 for Android 10+
+# Kutlo Beta 0.16 for Android 10+
 
-Install over 0.14 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.15 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.16 projects
+
+Long-press a project or tap its three dots and choose Delete project. Confirm to move it to Trash. Tap Trash and select a project to restore it or permanently delete it. Trash keeps projects until you choose to remove them. Permanent deletion preserves external source files, exported videos and internal media still referenced by another saved project.
+
+Home loads visible covers first using nearby video keyframes. The cover is an approximate preview of the edited start. Memory and disk caches reuse covers across layout changes and app launches. Tap anywhere to skip the opening logo. Disabling Android animations also disables the custom motion.
 
 ## 0.15 audio editing
 

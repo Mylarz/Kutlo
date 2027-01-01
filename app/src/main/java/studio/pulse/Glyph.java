@@ -136,6 +136,9 @@ final class Glyph extends Drawable {
       case "Layers":
         s = "M2 8L12 3L22 8L12 13ZM3 13L12 17L21 13M3 17L12 21L21 17";
         break;
+      case "Import":
+        s = "M12 2V15M7 10L12 15L17 10M4 15V21H20V15";
+        break;
       case "Add":
         s = "M5 12H19M12 5V19";
         break;

@@ -496,6 +496,7 @@ public final class Editor extends Activity {
     root.addView(dockScroll, -1, d(76));
     dock.setBackgroundColor(0xff191a1d);
     rebuildDock();
+    projects.launch = b == null;
     projects.showHome();
   }
 
@@ -2728,6 +2729,7 @@ public final class Editor extends Activity {
 
   void tool(String title, Runnable run) {
     TextView v = button(dock, title, run);
+    Projects.press(v);
     boolean strong = title.equals("Cut") || title.equals("Tap sync") || title.equals("Text");
     int color = strong ? mint : 0xffe6e8eb;
     v.setTextColor(title.equals("Delete") ? 0xffff998b : color);
@@ -2743,6 +2745,7 @@ public final class Editor extends Activity {
 
   void rebuildDock() {
     dock.removeAllViews();
+    if (ready) Projects.enter(dock, d(5), 0, 145);
     dockScroll.scrollTo(0, 0);
     dockFor = selected;
     cutDock = cutting;
@@ -4208,7 +4211,7 @@ public final class Editor extends Activity {
   }
 
   protected void onDestroy() {
-    projects.worker.shutdownNow();
+    projects.shutdown();
     cancel = true;
     root.removeCallbacks(tick);
     tracks.clear();
