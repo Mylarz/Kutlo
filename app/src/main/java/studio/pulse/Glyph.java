@@ -13,7 +13,7 @@ final class Glyph extends Drawable {
     name = n;
     String s;
     switch (n) {
-      case "Split":
+      case "Cut":
         s = "M12 2V22M8 6H3V18H8M16 6H21V18H16";
         break;
       case "Delete":

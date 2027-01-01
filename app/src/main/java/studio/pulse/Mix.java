@@ -44,6 +44,7 @@ final class Mix {
               e.tracks.base = gains[0];
               e.tracks.song = gains[1];
               e.saveMedia();
+              e.save();
             })
         .show();
   }
@@ -202,10 +203,6 @@ final class Mix {
       }
     }
 
-    void add(Editor e, int[] sum, long first, int count, int gain) throws Exception {
-      add(e, sum, first, count, gain, 0);
-    }
-
     void add(Editor e, int[] sum, long first, int count, int gain, int dest) throws Exception {
       if (gain == 0 || done) return;
       for (int i = 0; i < count; i++) {
@@ -233,27 +230,35 @@ final class Mix {
     }
   }
 
-  // Decode the original soundtrack in edit order, switching readers only at jumps.
-  static final class Original implements AutoCloseable {
+  // Feed exactly one edit interval at a time, even when a cut bisects an AAC packet.
+  static final class Edited implements AutoCloseable {
     Source reader;
     int shift;
 
-    void add(Editor e, int[] sum, long frame, int count, int gain) throws Exception {
+    void add(
+        Editor e,
+        Uri uri,
+        Clips layout,
+        int[] sum,
+        long frame,
+        int count,
+        int gain,
+        boolean required)
+        throws Exception {
       if (gain == 0) return;
-      int done = 0;
+      int done = (int) Math.min(count, Math.max(0, -frame));
       while (done < count) {
         long current = frame + done;
-        int index = e.clips.index((int) (current / 48)), delta = e.clips.shift(index);
+        int n = layout.framesUntilCut(current, count - done);
+        if (n == 0) return;
+        int delta = layout.shift(layout.index((int) (current / 48)));
         if (reader == null || delta != shift) {
           close();
           reader = new Source();
           shift = delta;
-          reader.open(e, e.uri, (int) (current / 48) + delta);
-          if (reader.done && e.tracks.music.uri == null)
-            throw new IOException("Missing original audio");
+          reader.open(e, uri, (int) (current / 48) + delta);
+          if (reader.done && required) throw new IOException("Missing audio track");
         }
-        int n = (int) Math.min(count - done, e.clips.end(index) * 48L - current);
-        if (n <= 0) throw new IOException("Invalid edit boundary");
         reader.add(e, sum, current + delta * 48L, n, gain, done);
         done += n;
       }
@@ -270,13 +275,11 @@ final class Mix {
   static void render(Editor e, File file) throws Exception {
     MediaCodec encoder = null;
     MediaMuxer mux = null;
-    try (Original a = new Original();
-        Source b = new Source()) {
+    try (Edited a = new Edited();
+        Edited b = new Edited()) {
       boolean external = e.tracks.music.uri != null;
       int base = external ? e.tracks.base : 100, song = external ? e.tracks.song : 0;
 
-      if (song != 0) b.open(e, e.tracks.music.uri, e.in - e.tracks.music.start);
-      if (song != 0 && b.done) throw new IOException("Audio track missing");
       MediaFormat f = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, 2);
       f.setInteger("aac-profile", MediaCodecInfo.CodecProfileLevel.AACObjectLC);
       f.setInteger("bitrate", 192000);
@@ -297,8 +300,17 @@ final class Mix {
           bytes.clear();
           int count = (int) Math.min(total - first, Math.min(1024, bytes.remaining() / 4));
           java.util.Arrays.fill(sum, 0);
-          a.add(e, sum, first + e.in * 48L, count, base);
-          b.add(e, sum, first + (e.in - e.tracks.music.start) * 48L, count, song);
+          a.add(e, e.uri, e.clips, sum, first + e.in * 48L, count, base, !external);
+          if (external)
+            b.add(
+                e,
+                e.tracks.music.uri,
+                e.tracks.music.edits,
+                sum,
+                first + (e.in - e.tracks.music.start) * 48L,
+                count,
+                song,
+                true);
           for (int j = 0; j < count * 2; j++)
             bytes.putShort((short) Math.max(-32768, Math.min(32767, sum[j] / 100)));
           sent = count == 0;

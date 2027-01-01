@@ -105,7 +105,16 @@ final class Projects extends ScrollView {
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
     e.flex(brand, new View(e));
-    TextView beta = text("BETA  0.12", 11, 0xffb1b5bc);
+    String appVersion = "";
+    try {
+      appVersion =
+          getContext()
+              .getPackageManager()
+              .getPackageInfo(getContext().getPackageName(), 0)
+              .versionName;
+    } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+    }
+    TextView beta = text("BETA  " + appVersion, 11, 0xffb1b5bc);
     beta.setLetterSpacing(.08f);
     brand.addView(beta);
     space(22);
@@ -228,12 +237,14 @@ final class Projects extends ScrollView {
             if (version != generation) return;
             try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
               r.setDataSource(e, Uri.parse(path));
+              int start = p.getInt("in", 0);
+              String cuts = p.getString("clips", "");
+              if (!cuts.isEmpty())
+                start =
+                    Clips.read(Integer.MAX_VALUE, cuts, Collections.emptySortedSet()).map(start);
               Bitmap b =
                   r.getScaledFrameAtTime(
-                      p.getInt("in", 0) * 1000L,
-                      MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                      480,
-                      480);
+                      start * 1000L, MediaMetadataRetriever.OPTION_CLOSEST, 480, 480);
               e.runOnUiThread(
                   () -> {
                     if (version == generation) thumb.setImageBitmap(b);
@@ -300,8 +311,15 @@ final class Projects extends ScrollView {
                         .putInt("out", state.getInt(1))
                         .putString("layers", state.getString(2))
                         .putString("beats", state.getString(3))
-                        .putString("clips", state.optString(4, ""))
-                        .remove("recovery");
+                        .putString("clips", state.optString(4, ""));
+                    if (state.length() > 5)
+                      copy.putString(
+                              "music", state.getString(5).isEmpty() ? null : state.getString(5))
+                          .putInt("musicStart", state.getInt(6))
+                          .putString("audioCuts", state.getString(7))
+                          .putInt("baseGain", state.getInt(8))
+                          .putInt("songGain", state.getInt(9));
+                    copy.remove("recovery");
                   } catch (Exception ex) {
                     e.toast("Recovery unavailable.");
                     return;

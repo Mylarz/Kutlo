@@ -138,13 +138,17 @@ final class Archive {
     SharedPreferences p = e.projects.store(e.projects.index.getString("archiveId", ""));
     JSONObject doc = new JSONObject();
     doc.put("kutlo", 1);
+    boolean detached =
+        p.contains("music") && p.getString("uri", "").equals(p.getString("music", null));
+    if (detached) doc.put("useVideoSound", true);
     for (String key : VALUES) if (p.contains(key)) doc.put(key, p.getInt(key, 0));
     doc.put("width", p.getFloat("width", .42f));
     doc.put("preset", layers(p.getString("preset", "[]")));
     doc.put("layers", layers(p.getString("layers", "[]")));
     for (String k :
-        new String[] {"name", "bpm", "beats", "cuts", "clips", "gradeStack", "fxLayers"})
-      if (p.contains(k)) doc.put(k, p.getString(k, ""));
+        new String[] {
+          "name", "bpm", "beats", "cuts", "clips", "audioCuts", "gradeStack", "fxLayers"
+        }) if (p.contains(k)) doc.put(k, p.getString(k, ""));
     try (ZipOutputStream zip =
         new ZipOutputStream(
             new BufferedOutputStream(e.getContentResolver().openOutputStream(dest, "wt")))) {
@@ -156,7 +160,7 @@ final class Archive {
       zip.closeEntry();
       for (String k : MEDIA) {
         String value = p.getString(k, null);
-        if (value == null) continue;
+        if (value == null || detached && k.equals("music")) continue;
         zip.putNextEntry(new ZipEntry(k + ".media"));
         try (InputStream input = e.getContentResolver().openInputStream(Uri.parse(value))) {
           copy(input, zip, Long.MAX_VALUE);
@@ -206,7 +210,14 @@ final class Archive {
           if (!part.isEmpty() && Integer.parseInt(part) < 0) throw new IOException();
         prefs.putString(key, text);
       }
-      prefs.putString("clips", doc.optString("clips", ""));
+      String videoCuts = doc.optString("clips", "");
+      if (!videoCuts.isEmpty())
+        Clips.read(Integer.MAX_VALUE, videoCuts, Collections.emptySortedSet());
+      prefs.putString("clips", videoCuts);
+      String audioCuts = doc.optString("audioCuts", "");
+      if (!audioCuts.isEmpty())
+        Clips.read(Integer.MAX_VALUE, audioCuts, Collections.emptySortedSet());
+      prefs.putString("audioCuts", audioCuts);
       prefs.putFloat("width", Math.max(.05f, Math.min(1, (float) doc.optDouble("width", .42))));
       prefs.putString("fxLayers", doc.optString("fxLayers", "[]"));
       prefs
@@ -241,6 +252,8 @@ final class Archive {
           media.release();
         }
         prefs.putString(key, Uri.fromFile(file).toString());
+        if (key.equals("uri") && doc.optBoolean("useVideoSound"))
+          prefs.putString("music", Uri.fromFile(file).toString());
       }
       if (missing.contains("uri") || !prefs.commit()) throw new IOException();
       ArrayList<String> ids = e.projects.ids();

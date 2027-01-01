@@ -15,6 +15,7 @@ class Tracks {
   volatile int generation;
   float[] energy;
   Wave waveform;
+  Uri waveUri;
   boolean analyzing;
   float fraction = .42f, aspect = 1;
   int corner = 1, base = 0, song = 100;
@@ -65,7 +66,12 @@ class Tracks {
         new android.widget.FrameLayout.LayoutParams(r.width(), r.height());
     lp.leftMargin = r.left;
     lp.topMargin = r.top;
-    pip.setLayoutParams(lp);
+    android.widget.FrameLayout.LayoutParams old =
+        (android.widget.FrameLayout.LayoutParams) pip.getLayoutParams();
+    if (old.width != lp.width
+        || old.height != lp.height
+        || old.leftMargin != lp.leftMargin
+        || old.topMargin != lp.topMargin) pip.setLayoutParams(lp);
   }
 
   class Layer {
@@ -73,6 +79,18 @@ class Tracks {
     MediaPlayer mp;
     Uri uri;
     int start, length;
+    Clips edits;
+    String saved = "";
+    int lastShift;
+    long seekingUntil;
+
+    void setEdits(Clips layout) {
+      edits = layout;
+      length = layout.length;
+      saved = layout.save();
+      active = false;
+    }
+
     boolean active, prepared;
     float lastRate = 1;
 
@@ -86,6 +104,9 @@ class Tracks {
       uri = null;
       prepared = active = false;
       length = start = 0;
+      edits = null;
+      saved = "";
+      seekingUntil = 0;
       if (picture) pip.setAlpha(0f);
       else if (e.ready) e.player.setVolume(1, 1);
     }
@@ -100,7 +121,12 @@ class Tracks {
     }
 
     void load(Uri u, int offset) {
+      load(u, offset, "");
+    }
+
+    void load(Uri u, int offset, String layout) {
       clear();
+      saved = layout;
       uri = u;
       start = offset;
       if (!picture) {
@@ -116,6 +142,10 @@ class Tracks {
           mp.setVolume(0, 0);
           bind();
         }
+        mp.setOnSeekCompleteListener(
+            m -> {
+              if (m == mp) seekingUntil = 0;
+            });
         mp.setOnErrorListener(
             (m, a, b) -> {
               if (mp == m) fail();
@@ -132,6 +162,17 @@ class Tracks {
               if (picture) {
                 aspect = m.getVideoWidth() / (float) m.getVideoHeight();
                 layout();
+              }
+              if (!picture) {
+                try {
+                  edits = Clips.read(length, saved, Collections.emptySortedSet());
+                } catch (IllegalArgumentException ex) {
+                  e.toast("Invalid audio cuts. Restored the uncut track.");
+                  saved = "";
+                  edits = Clips.read(length, "", Collections.emptySortedSet());
+                }
+                length = edits.length;
+                remap();
               }
               prepared = true;
               sync(e.player.isPlaying(), true);
@@ -168,9 +209,17 @@ class Tracks {
       }
       if (now) {
         int elapsed = e.pos - start;
-        int local = picture ? TrackTime.source(elapsed, length, looks.speed) : elapsed;
-        if (force || !active || play && Math.abs(mp.getCurrentPosition() - local) > 180)
+        int local = picture ? TrackTime.source(elapsed, length, looks.speed) : edits.map(elapsed);
+        int shift = picture ? 0 : local - elapsed;
+        long clock = android.os.SystemClock.elapsedRealtime();
+        if (force
+            || !active
+            || shift != lastShift
+            || play && clock >= seekingUntil && Math.abs(mp.getCurrentPosition() - local) > 100) {
+          seekingUntil = clock + 500;
           mp.seekTo(local, MediaPlayer.SEEK_CLOSEST);
+        }
+        lastShift = shift;
         if (play && !mp.isPlaying()) mp.start();
         if (play && picture) {
           float rate = TrackTime.rate(elapsed, length, looks.speed);
@@ -228,10 +277,16 @@ class Tracks {
   float peak(int begin, int end) {
     Wave wave = waveform;
     if (wave == null) return 0;
-    if (music.uri != null) return wave.peak(begin - music.start, end - music.start);
+    Clips layout = music.uri == null ? e.clips : music.edits;
+    if (music.uri != null) {
+      begin -= music.start;
+      end -= music.start;
+    }
+    if (layout == null) return wave.peak(begin, end);
+    begin = Math.max(0, begin);
     float max = 0;
-    while (begin < end && begin < e.duration) {
-      int i = e.clips.index(begin), delta = e.clips.shift(i), next = Math.min(end, e.clips.end(i));
+    while (begin < end && begin < layout.length) {
+      int i = layout.index(begin), delta = layout.shift(i), next = Math.min(end, layout.end(i));
       max = Math.max(max, wave.peak(begin + delta, next + delta));
       begin = next;
     }
@@ -242,9 +297,11 @@ class Tracks {
     energy = null;
     Wave wave = waveform;
     if (wave == null || analyzing) return;
+    Clips layout = music.uri == null ? e.clips : music.edits;
+    if (layout == null) return;
     energy = new float[Math.min(360000, e.duration / 10 + 1)];
     for (int i = 0; i < energy.length && i * 10 < e.duration; i++) {
-      int ms = music.uri == null ? e.clips.map(i * 10) : i * 10 - music.start;
+      int ms = layout.sourceAt(i * 10, music.uri == null ? 0 : music.start);
       if (ms >= 0 && ms / 10 < wave.levels.length) energy[i] = wave.levels[ms / 10];
     }
     e.timeline.invalidate();
@@ -252,11 +309,21 @@ class Tracks {
 
   void wave() {
     int id = ++generation;
+    Uri uri = music.uri == null ? e.uri : music.uri;
+    if (waveform != null
+        && uri.equals(waveUri)
+        && !analyzing
+        && waveform.ready == waveform.peaks.length) {
+      remap();
+      e.timeline.invalidate();
+      return;
+    }
+    waveUri = uri;
     waveform = null;
     energy = null;
     analyzing = true;
     e.timeline.invalidate();
-    Uri uri = music.uri == null ? e.uri : music.uri;
+
     int fallback = music.uri == null ? e.clips.sourceLength : e.duration;
     new Thread(
             () -> {

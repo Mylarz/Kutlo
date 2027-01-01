@@ -1,6 +1,14 @@
-# Kutlo Beta 0.14 for Android 10+
+# Kutlo Beta 0.15 for Android 10+
 
-Install over 0.13 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.14 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.15 audio editing
+
+Tap the A1 waveform to select audio, then Cut at the playhead. Cut again, tap between the marks and Delete to close the gap on A1 only. A shorter soundtrack leaves silence at the end unless original audio is also mixed in. Trim L, Trim R, Copy, Left, Right, Beat cut and Merge operate on the selected track. Tap the A1 label to import or manage audio.
+
+V1 edits include linked camera sound. The first independent A1 edit detaches that sound. A1 holds one independent source, either camera audio or imported audio. Audio → Restore original sound removes that independent track and follows V1 again. Undo restores the previous edit. Imported songs and lyric layers keep their timeline positions during V1 cuts.
+
+Phone checks: use a track with distinct sounds, move it off zero, cut out the middle, undo and redo, reopen and compare the MP4 to preview. Repeat with camera audio, a copied section, a shorter trim, and both mixer channels active.
 
 ## 0.14
 
@@ -22,7 +30,7 @@ Select a caption → Timing. Tap Set start, drag the waveform or play ahead, the
 
 ## 0.12 timeline editing
 
-Tap Split at each end of an unwanted shot. Tap the middle section on V1 and tap Delete. V1 also offers Copy, Left, Right and Merge. Merge reconnects contiguous source sections. Use Undo to restore removed footage. Tap Done to return to the main tools.
+Tap Cut at each end of an unwanted shot. Tap the middle section on V1 and tap Delete. V1 also offers Copy, Left, Right and Merge. Merge reconnects contiguous source sections. Use Undo to restore removed footage. Tap Done to return to the main tools.
 
 Set BPM or add manual beats, tap a V1 section and choose Beat cut to split it at the markers. Each piece needs at least 50 ms. Undo reverses the batch together.
 

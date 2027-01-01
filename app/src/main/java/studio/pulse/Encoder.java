@@ -90,7 +90,7 @@ class Encoder {
         if (music.uri != null && sourceTrack < 0) throw new IOException("Soundtrack unavailable");
         MediaFormat sourceFormat = sourceTrack < 0 ? null : audio.getTrackFormat(sourceTrack);
         if (sourceFormat != null
-            && (music.uri == null && e.clips.changed
+            && ((music.uri == null ? e.clips.changed : music.edits.changed)
                 || !TrackTime.copyAudio(
                     sourceFormat.getString("mime"),
                     sourceFormat.getInteger(MediaFormat.KEY_IS_ADTS, 0) != 0,
@@ -248,16 +248,22 @@ class Encoder {
       MediaExtractor check = new MediaExtractor();
       try {
         check.setDataSource(fd.getFileDescriptor());
-        boolean found = false;
+        boolean found = false, foundAudio = at < 0;
         for (int track = 0; track < check.getTrackCount(); track++) {
           MediaFormat f = check.getTrackFormat(track);
+          if ("audio/mp4a-latm".equals(f.getString("mime"))) {
+            check.selectTrack(track);
+            if (check.getSampleSize() > 0) foundAudio = true;
+            check.unselectTrack(track);
+          }
           if ("video/avc".equals(f.getString("mime"))) {
             check.selectTrack(track);
             if (check.getSampleSize() > 0
                 && f.getLong("durationUs", end - start) >= end - start - 150000L) found = true;
-            break;
+            check.unselectTrack(track);
           }
         }
+        if (!foundAudio) throw new IOException("Incomplete audio track");
         if (!found) throw new IOException("Incomplete video track");
       } finally {
         check.release();

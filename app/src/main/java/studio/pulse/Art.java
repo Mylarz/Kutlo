@@ -4,6 +4,7 @@ import android.graphics.*;
 import java.util.*;
 
 class Art {
+  static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("\\S+");
   static final Map<String, Typeface> fonts = new java.util.concurrent.ConcurrentHashMap<>();
   static final Typeface normal = Typeface.create("sans-serif-condensed", Typeface.BOLD);
   static final ColorMatrixColorFilter negative =
@@ -72,7 +73,10 @@ class Art {
       else if (q.shadow > 0)
         p.setShadowLayer(
             p.getTextSize() * q.shadow * .01f, 0, p.getTextSize() * q.shadow * .004f, 0xdd000000);
-      int samples = q.blur && (q.parent != null || q.motion || !q.keys.isEmpty()) ? 9 : 1;
+      int samples =
+          q.blur && (q.parent != null || q.motion || q.scaleIn != q.scaleOut || !q.keys.isEmpty())
+              ? 9
+              : 1;
       for (int i = samples - 1; i >= 0; i--) {
         float[] pose = q.pose(t - i * 5, w, h);
         float x = w * pose[0], y = h * pose[1];
@@ -98,7 +102,7 @@ class Art {
               letters(c, l, centerX, y, p, q);
           } else {
             float left = centerX - p.measureText(l) / 2;
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+").matcher(l);
+            java.util.regex.Matcher m = WORD.matcher(l);
             int color = p.getColor(), alpha = p.getAlpha();
             while (m.find()) {
               float center = left + p.measureText(l, 0, m.start()) + p.measureText(m.group()) / 2;

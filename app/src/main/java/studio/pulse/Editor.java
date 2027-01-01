@@ -12,7 +12,7 @@ import android.widget.*;
 import java.util.*;
 import org.json.*;
 
-public class Editor extends Activity {
+public final class Editor extends Activity {
   static final int mint = 0xff78e4c0, panel = 0xff222326, bg = 0xff121315;
   LinearLayout root, top, transport;
   FrameLayout shell;
@@ -28,7 +28,118 @@ public class Editor extends Activity {
   int duration, pos, in, out, vw, vh;
   Clips clips;
   int playingClip;
-  boolean cutting, cutDock;
+  boolean cutting, cutDock, audioMode, audioDock;
+
+  void audioEdit(String op) {
+    if (!ready || busy) return;
+    pause();
+    Tracks.Layer music = tracks.music;
+    boolean linked = music.uri == null;
+    Clips map = linked ? clips : music.edits;
+    if (map == null) {
+      toast("Wait for the soundtrack to load.");
+      return;
+    }
+    int offset = linked ? 0 : music.start;
+    int t = pos - offset;
+    if (t < 0 || t >= map.length) {
+      toast("Move the playhead inside the audio.");
+      return;
+    }
+    int i = map.index(t), target = t;
+    Clips next;
+    try {
+      switch (op) {
+        case "Cut":
+          next = map.split(t);
+          break;
+        case "Trim L":
+          next = map.trim(t, true);
+          target = map.start[i];
+          break;
+        case "Trim R":
+          next = map.trim(t, false);
+          target = t - 1;
+          break;
+        case "Delete":
+          next = map.remove(i);
+          target = Math.min(map.start[i], next.length - 1);
+          break;
+        case "Copy":
+          next = map.copy(i);
+          target = map.end(i);
+          break;
+        case "Left":
+          next = map.swap(i, i - 1);
+          target = next.start[i - 1];
+          break;
+        case "Right":
+          next = map.swap(i, i + 1);
+          target = next.start[i + 1];
+          break;
+        case "Merge":
+          next = map.join(i);
+          break;
+        case "Beat cut":
+          TreeSet<Integer> local = new TreeSet<>();
+          for (int beat : beats) if (beat >= offset) local.add(beat - offset);
+          next = map.beatCut(i, local);
+          break;
+        default:
+          return;
+      }
+    } catch (IllegalArgumentException ex) {
+      toast(ex.getMessage());
+      return;
+    }
+    if (linked) {
+      if (!originalSound) {
+        toast("This video has no audio. Use Audio to import a track.");
+        return;
+      }
+      tracks.base = 0;
+      tracks.song = 100;
+      music.load(uri, 0, next.save());
+      if (music.uri == null) return;
+      toast("Audio now edits independently of V1.");
+    } else {
+      music.setEdits(next);
+      tracks.remap();
+    }
+    saveMedia();
+    seek((int) Math.min(duration - 1L, (long) offset + target));
+    save();
+  }
+
+  boolean originalSound;
+
+  void restoreAudio(JSONArray a) throws Exception {
+    if (a.length() < 10) return;
+    String track = a.getString(5), layout = a.getString(7);
+    int start = a.getInt(6);
+    Tracks.Layer music = tracks.music;
+    if (track.equals(music.uri == null ? "" : music.uri.toString())
+        && start == music.start
+        && layout.equals(music.saved)
+        && tracks.base == a.getInt(8)
+        && tracks.song == a.getInt(9)) return;
+    tracks.base = a.getInt(8);
+    tracks.song = a.getInt(9);
+    if (track.isEmpty()) {
+      music.clear();
+      tracks.wave();
+    } else if (music.prepared && track.equals(music.uri.toString())) {
+      Clips next = Clips.read(music.edits.sourceLength, layout, Collections.emptySortedSet());
+      music.setEdits(next);
+      music.saved = layout;
+      music.start = start;
+      tracks.remap();
+      tracks.volume(tracks.base, tracks.song);
+      music.sync(false, true);
+    } else music.load(Uri.parse(track), start, layout);
+    saveMedia();
+  }
+
   boolean seeking;
   long seekAt;
 
@@ -58,6 +169,7 @@ public class Editor extends Activity {
     selected = null;
     tail = false;
     cutting = on;
+    audioMode = false;
     update();
     timeline.focus();
   }
@@ -74,7 +186,7 @@ public class Editor extends Activity {
     Clips next;
     try {
       switch (op) {
-        case "Split":
+        case "Cut":
           next = clips.split(pos);
           break;
         case "Trim L":
@@ -129,7 +241,7 @@ public class Editor extends Activity {
     selected = null;
     cutting = true;
     tail = false;
-    if (!op.equals("Beat cut") && !op.equals("Split") && !op.equals("Merge")) {
+    if (!op.equals("Beat cut") && !op.equals("Cut") && !op.equals("Merge")) {
       timeline.loadStrip();
       tracks.remap();
     }
@@ -871,12 +983,10 @@ public class Editor extends Activity {
     SharedPreferences.Editor fx = prefs.edit();
     tracks.looks.save(fx);
     fx.putInt("baseGain", tracks.base).putInt("songGain", tracks.song);
-    fx.apply();
-    prefs
-        .edit()
-        .putString("music", tracks.music.uri == null ? null : tracks.music.uri.toString())
+    fx.putString("music", tracks.music.uri == null ? null : tracks.music.uri.toString())
         .putString("pip", tracks.video.uri == null ? null : tracks.video.uri.toString())
         .putInt("musicStart", tracks.music.start)
+        .putString("audioCuts", tracks.music.saved)
         .putInt("pipStart", tracks.video.start)
         .putFloat("width", tracks.fraction)
         .putInt("corner", tracks.corner)
@@ -892,7 +1002,9 @@ public class Editor extends Activity {
     tracks.corner = restore ? prefs.getInt("corner", 1) : 1;
     String music = restore ? prefs.getString("music", null) : null,
         pip = restore ? prefs.getString("pip", null) : null;
-    if (music != null) tracks.music.load(Uri.parse(music), prefs.getInt("musicStart", 0));
+    if (music != null)
+      tracks.music.load(
+          Uri.parse(music), prefs.getInt("musicStart", 0), prefs.getString("audioCuts", ""));
     else tracks.wave();
     if (pip != null) tracks.video.load(Uri.parse(pip), prefs.getInt("pipStart", 0));
     saveMedia();
@@ -962,6 +1074,7 @@ public class Editor extends Activity {
     }
     (id == 2 ? tracks.music : tracks.video).load(u, pos);
     saveMedia();
+    if (id == 2) save();
     update();
   }
 
@@ -986,7 +1099,11 @@ public class Editor extends Activity {
               "Remove overlay"
             }
             : new String[] {
-              "Replace audio here", "Move start here", "Restore original sound", "Mix levels"
+              "Replace audio here",
+              "Move start here",
+              "Restore original sound",
+              "Mix levels",
+              "Cut audio here"
             };
     new ToolPanel(this)
         .setTitle((video ? "Video overlay" : "Soundtrack") + " · " + time(pos))
@@ -1010,11 +1127,22 @@ public class Editor extends Activity {
               } else if (video && i == 3) {
                 tracks.looks.edit();
                 return;
+              } else if (!video && i == 4) {
+                selected = null;
+                cutting = audioMode = true;
+                tail = false;
+                update();
+                audioEdit("Cut");
+                return;
               } else if (!video && i == 3) {
                 Mix.controls(this);
                 return;
               } else layer.clear();
-              if (!video) tracks.wave();
+              if (!video) {
+                if (i == 1) tracks.remap();
+                else tracks.wave();
+                save();
+              }
               saveMedia();
               update();
             })
@@ -1466,9 +1594,14 @@ public class Editor extends Activity {
             setClips(loadedClips);
             out = duration;
             cutting = false;
+            audioMode = false;
             playingClip = 0;
             timeline.loadStrip();
             in = pos = 0;
+            originalSound = false;
+            for (MediaPlayer.TrackInfo info : m.getTrackInfo())
+              if (info.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
+                originalSound = true;
             vw = Math.max(1, m.getVideoWidth());
             vh = Math.max(1, m.getVideoHeight());
             try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
@@ -1623,8 +1756,11 @@ public class Editor extends Activity {
     if (timingWave != null) timingWave.invalidate();
     clock.setText(
         String.format(Locale.US, "%02d:%02d.%03d", pos / 60000, pos / 1000 % 60, pos % 1000));
-    if (selected != null) cutting = false;
-    if (dockFor != selected || cutDock != cutting) {
+    if (selected != null) {
+      cutting = false;
+      audioMode = false;
+    }
+    if (dockFor != selected || cutDock != cutting || audioDock != audioMode) {
       rebuildDock();
       timeline.focus();
     }
@@ -2310,7 +2446,7 @@ public class Editor extends Activity {
       TextView auto =
           button(
               box,
-              target.timed() ? "Split using synced words" : "Auto time from audio peaks",
+              target.timed() ? "Cut using synced words" : "Auto time from audio peaks",
               () -> {
                 if (!done.isEmpty() || anchor[0] >= 0) {
                   toast("Reset manual points first.");
@@ -2592,7 +2728,7 @@ public class Editor extends Activity {
 
   void tool(String title, Runnable run) {
     TextView v = button(dock, title, run);
-    boolean strong = title.equals("Split") || title.equals("Tap sync") || title.equals("Text");
+    boolean strong = title.equals("Cut") || title.equals("Tap sync") || title.equals("Text");
     int color = strong ? mint : 0xffe6e8eb;
     v.setTextColor(title.equals("Delete") ? 0xffff998b : color);
     v.setTypeface(Typeface.create("sans-serif-medium", 0));
@@ -2610,18 +2746,29 @@ public class Editor extends Activity {
     dockScroll.scrollTo(0, 0);
     dockFor = selected;
     cutDock = cutting;
+    audioDock = audioMode;
     if (cutting) {
       tool("Done", () -> cutMode(false));
       for (String action :
           new String[] {
-            "Split", "Delete", "Copy", "Beat cut", "Trim L", "Trim R", "Left", "Right", "Merge"
-          }) tool(action, () -> changeClip(action));
+            "Cut", "Delete", "Copy", "Beat cut", "Trim L", "Trim R", "Left", "Right", "Merge"
+          })
+        tool(
+            action,
+            () -> {
+              if (audioMode) audioEdit(action);
+              else changeClip(action);
+            });
+      if (audioMode) {
+        tool("Audio", () -> media(false));
+        return;
+      }
       tool("Clip FX", grade::clip);
       tool("Trim", this::more);
       return;
     }
     if (selected == null) {
-      tool("Split", () -> changeClip("Split"));
+      tool("Cut", () -> changeClip("Cut"));
       tool("Layers", this::layers);
       tool("Text", () -> edit(null));
       tool("Lyrics", this::lyricLines);
@@ -2908,7 +3055,10 @@ public class Editor extends Activity {
     void focus() {
       int i =
           selected == null
-              ? cues.size() + grade.layers.size() + (tracks.video.uri != null ? 1 : 0)
+              ? cues.size()
+                  + grade.layers.size()
+                  + (tracks.video.uri != null ? 1 : 0)
+                  + (audioMode ? 1 : 0)
               : cues.size() - 1 - cues.indexOf(selected);
       scrollYpx =
           Math.max(
@@ -3012,7 +3162,7 @@ public class Editor extends Activity {
       if (py < ruler || px < gutter) return;
       int row = (int) ((py - ruler + scrollYpx) / lane);
       if (row < cues.size()) targetCue = cues.get(cues.size() - 1 - row);
-      else if (row != count() - 2) return;
+      else if (audioMode || row != count() - 2) return;
       initialStart = targetCue == null ? in : targetCue.start;
       initialEnd = targetCue == null ? out : targetCue.end;
       if (targetCue == selected && (targetCue == null || !targetCue.group)) {
@@ -3197,8 +3347,8 @@ public class Editor extends Activity {
           "Video   " + time(out - in),
           in,
           out,
-          selected == null ? mint : 0xff8dbbb0,
-          selected == null);
+          selected == null && !audioMode ? mint : 0xff8dbbb0,
+          selected == null && !audioMode);
       float y = ruler + row++ * lane - scrollYpx;
       c.save();
       c.clipRect(gutter, y, getWidth(), y + lane);
@@ -3208,7 +3358,7 @@ public class Editor extends Activity {
         p.setColor(-1);
         c.drawRect(x(t) - 1, y + d(7), x(t) + 1, y + lane - d(7), p);
       }
-      if (cutting && clips != null) {
+      if (cutting && !audioMode && clips != null) {
         int i = clips.index(pos);
         float left = x(clips.start[i]), right = x(clips.end(i));
         p.setColor(0x3578e4c0);
@@ -3261,6 +3411,29 @@ public class Editor extends Activity {
               getWidth() - d(6),
               mid - d(5),
               p);
+        }
+      }
+      Clips sound = tracks.music.uri == null ? clips : tracks.music.edits;
+      int offset = tracks.music.uri == null ? 0 : tracks.music.start;
+      if (sound != null) {
+        float top = y + lane + d(2), bottom = top + lane - d(4);
+        int start = sound.index(at(Math.min(gutter, getWidth())) - offset);
+        for (int k = start; k <= sound.size(); k++) {
+          float edge = x(offset + sound.start[k]);
+          if (edge > getWidth()) break;
+          p.setColor(bg);
+          c.drawRect(edge - d(2), top, edge + d(2), bottom, p);
+          p.setColor(0xff9ec6be);
+          c.drawRect(edge - 1, top, edge + 1, bottom, p);
+        }
+        if (audioMode && sound.sourceAt(pos, offset) >= 0) {
+          int i = sound.index(pos - offset);
+          float a = x(offset + sound.start[i]), b = x(offset + sound.end(i));
+          p.setStyle(Paint.Style.STROKE);
+          p.setStrokeWidth(d(2));
+          p.setColor(mint);
+          c.drawRect(a, top, b, bottom, p);
+          p.setStyle(Paint.Style.FILL);
         }
       }
       p.setColor(0xffffb58e);
@@ -3344,9 +3517,19 @@ public class Editor extends Activity {
         } else if (row == count() - 2) {
           selected = null;
           cutting = true;
+          audioMode = false;
           tail = false;
           seek(target);
-        } else if (row == count() - 1) media(false);
+        } else if (row == count() - 1) {
+          if (px < gutter || tracks.music.uri == null && !originalSound) {
+            media(false);
+            return true;
+          }
+          selected = null;
+          cutting = audioMode = true;
+          tail = false;
+          seek(target);
+        }
       }
       return true;
     }
@@ -3375,6 +3558,7 @@ public class Editor extends Activity {
       (back ? future : past).push(last);
       last = from.pop();
       setClips(loadedClips);
+      restoreAudio(a);
       in = first;
       out = lastFrame;
       beats.clear();
@@ -3617,7 +3801,18 @@ public class Editor extends Activity {
 
   void saveSnapshot(JSONArray arr) {
     String state =
-        new JSONArray(Arrays.asList(in, out, arr.toString(), beatString(), clips.save()))
+        new JSONArray(
+                Arrays.asList(
+                    in,
+                    out,
+                    arr.toString(),
+                    beatString(),
+                    clips.save(),
+                    tracks.music.uri == null ? "" : tracks.music.uri.toString(),
+                    tracks.music.start,
+                    tracks.music.saved,
+                    tracks.base,
+                    tracks.song))
             .toString();
     if (last != null && !last.equals(state)) {
       prefs.edit().putString("recovery", last).apply();

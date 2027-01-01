@@ -188,6 +188,7 @@ final class Sequence {
           for (int j = 0; j < x.getTrackCount(); j++) {
             MediaFormat f = x.getTrackFormat(j);
             String mime = f.getString("mime");
+            if (mime == null) continue;
             int k = mime.startsWith("video/") ? 0 : mime.startsWith("audio/") ? 1 : -1;
             if (k < 0 || tracks[k] >= 0) continue;
             if (k == 1 && !mime.equals("audio/mp4a-latm")) throw new IOException("Use AAC audio.");
@@ -218,7 +219,7 @@ final class Sequence {
               started = true;
             }
             long size = x.getSampleSize();
-            if (size > 32 * 1024 * 1024) throw new IOException("Frame too large.");
+            if (size < 0 || size > 32 * 1024 * 1024) throw new IOException("Frame too large.");
             if (size > buffer.capacity()) buffer = ByteBuffer.allocateDirect((int) size);
             buffer.clear();
             int read = x.readSampleData(buffer, 0);

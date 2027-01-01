@@ -24,7 +24,7 @@ final class Clips {
       different |= a != start[i];
     }
     length = start[source.length];
-    changed = different;
+    changed = different || length != total;
   }
 
   static Clips read(int total, String saved, SortedSet<Integer> cuts) {
@@ -42,6 +42,17 @@ final class Clips {
       for (String n : saved.split(",", -1)) list.add(Integer.parseInt(n));
     }
     return new Clips(total, list);
+  }
+
+  // At 48 kHz every millisecond boundary is exactly 48 stereo frames.
+  int framesUntilCut(long frame, int wanted) {
+    if (frame < 0 || frame >= length * 48L) return 0;
+    return (int) Math.min(wanted, end(index((int) (frame / 48))) * 48L - frame);
+  }
+
+  int sourceAt(int timeline, int offset) {
+    int local = timeline - offset;
+    return local < 0 || local >= length ? -1 : map(local);
   }
 
   int size() {
@@ -82,10 +93,18 @@ final class Clips {
     return result;
   }
 
+  private String encoded;
+
   String save() {
-    StringJoiner out = new StringJoiner(",");
-    for (int n : ranges()) out.add("" + n);
-    return out.toString();
+    if (encoded == null) {
+      StringBuilder out = new StringBuilder();
+      for (int i = 0; i < size(); i++) {
+        if (i > 0) out.append(',');
+        out.append(source[i]).append(',').append(source[i] + span(i));
+      }
+      encoded = out.toString();
+    }
+    return encoded;
   }
 
   Clips trim(int t, boolean left) {
@@ -125,7 +144,7 @@ final class Clips {
   }
 
   Clips remove(int i) {
-    if (size() == 1) throw new IllegalArgumentException("Split the video first.");
+    if (size() == 1) throw new IllegalArgumentException("Cut the track first.");
     List<Integer> list = ranges();
     list.subList(2 * i, 2 * i + 2).clear();
     return new Clips(sourceLength, list);

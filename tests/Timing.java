@@ -360,6 +360,7 @@ class Timing {
         && timedParts.get(1).start == 510;
     assert peaksTest.taps.length == 0;
     System.out.println("Preset, fade, growth, word split and retiming tests passed");
+    checkAudio();
     Clips original = Clips.read(10000, "", new java.util.TreeSet<>());
     Clips split = original.split(2000).split(5000);
     assert !split.changed && split.size() == 3 && split.index(1999) == 0 && split.index(2000) == 1;
@@ -425,5 +426,61 @@ class Timing {
     assert TrackTime.peak(fine, 90000, 180000, 142004, 142006) == 0;
     System.out.println("Clip mapping, project round-trip and waveform tests passed");
     System.out.println("Timing checks passed including 282 tempo cases");
+  }
+
+  static void checkAudio() {
+    // Synthetic 48 kHz stereo frame IDs. No codec or real audio required.
+    Clips audio =
+        Clips.read(1900, "", java.util.Collections.emptySortedSet()).split(373).split(891);
+    assert !audio.changed;
+    Clips tailCut = audio.remove(2);
+    assert tailCut.changed && tailCut.length == 891;
+    Clips song = audio.remove(1);
+    assert song.sourceAt(102, 103) == -1 && song.sourceAt(103, 103) == 0;
+    assert song.sourceAt(475, 103) == 372 && song.sourceAt(476, 103) == 891;
+    assert song.sourceAt(103 + song.length, 103) == -1;
+    assert song.framesUntilCut(373 * 48 - 3, 1024) == 3;
+    assert song.framesUntilCut(song.length * 48, 1024) == 0;
+    java.util.Random rand = new java.util.Random(158);
+    for (int pass = 0; pass < 150; pass++) {
+      int outLen = 500 + rand.nextInt(2400),
+          cut1 = 50 + rand.nextInt(outLen - 250),
+          cut2 = cut1 + 50 + rand.nextInt(outLen - cut1 - 100);
+      Clips chunks =
+          Clips.read(outLen, "", java.util.Collections.emptySortedSet()).split(cut1).split(cut2);
+      int[] ids;
+      switch (pass % 3) {
+        case 0:
+          chunks = chunks.remove(1);
+          ids = new int[] {0, 2};
+          break;
+        case 1:
+          chunks = chunks.swap(0, 2);
+          ids = new int[] {2, 1, 0};
+          break;
+        default:
+          chunks = chunks.copy(1);
+          ids = new int[] {0, 1, 1, 2};
+      }
+      int[] boundaries = {0, cut1, cut2, outLen};
+      int cursor = 0;
+      int[] expected = new int[chunks.length * 48];
+      for (int part : ids)
+        for (int j = boundaries[part] * 48; j < boundaries[part + 1] * 48; j++)
+          expected[cursor++] = j;
+      assert cursor == expected.length;
+      chunks = Clips.read(outLen, chunks.save(), java.util.Collections.emptySortedSet());
+      for (int block = 0; block < cursor; block += 1024) {
+        int frame = block, end = Math.min(cursor, block + 1024);
+        while (frame < end) {
+          int take = chunks.framesUntilCut(frame, end - frame);
+          assert take > 0;
+          int source = frame + chunks.shift(chunks.index(frame / 48)) * 48;
+          for (int k = 0; k < take; k++) assert expected[frame + k] == source + k;
+          frame += take;
+        }
+      }
+    }
+    System.out.println("150 audio layouts passed including unaligned cuts at 48 kHz");
   }
 }
