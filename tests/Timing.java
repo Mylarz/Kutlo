@@ -2,6 +2,18 @@ package studio.pulse;
 
 class Timing {
   public static void main(String[] args) {
+    float maxButton = 0, maxPanel = 0;
+    for (int j = 0; j <= 1000; j++) {
+      float t = j / 1000f;
+      maxButton = Math.max(maxButton, Motion.release(t));
+      maxPanel = Math.max(maxPanel, Motion.sheet(t));
+    }
+    assert Motion.release(0) == 0 && Motion.release(1) == 1;
+    assert Motion.sheet(0) == 0 && Motion.sheet(1) == 1;
+    assert maxButton > 1.12 && maxButton < 1.2 && maxPanel > 1.02 && maxPanel < 1.06;
+    assert !Motion.dismiss(10, 360, 1000) && Motion.dismiss(40, 360, 980);
+    assert Motion.dismiss(110, 360, 0) && !Motion.dismiss(110, 360, -910);
+    System.out.println("Spring and drag thresholds passed");
     navigationChecks();
     Cue q = new Cue("one two three", 100, 3100);
     assert q.at(99).isEmpty();

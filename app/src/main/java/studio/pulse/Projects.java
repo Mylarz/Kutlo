@@ -218,32 +218,40 @@ final class Projects extends ScrollView {
   static final android.view.animation.Interpolator ease =
       new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f);
 
+  static final android.view.animation.Interpolator spring = Motion::sheet;
+  static final android.view.animation.Interpolator rebound = Motion::release;
+
   static void enter(View v, float rise, long delay, long duration) {
-    if (!motion()) return;
     v.animate().cancel();
+    if (!motion()) {
+      v.setAlpha(1f);
+      v.setTranslationY(0);
+      return;
+    }
     v.setAlpha(0f);
-    v.setTranslationY(rise);
+    v.setTranslationY(rise * 1.65f);
     v.animate()
         .alpha(1)
         .translationY(0)
         .setStartDelay(delay)
-        .setDuration(duration)
-        .setInterpolator(ease)
+        .setDuration(rise == 0 ? duration : Math.round(duration * 1.65f))
+        .setInterpolator(rise == 0 ? ease : spring)
         .start();
   }
 
   static void press(View v) {
     if (!motion() || v.getStateListAnimator() != null) return;
     android.animation.StateListAnimator states = new android.animation.StateListAnimator();
+    boolean card = v instanceof ViewGroup;
     for (boolean down : new boolean[] {true, false}) {
-      float scale = down ? .966f : 1f;
+      float scale = down ? (card ? .944f : .875f) : 1;
       android.animation.ObjectAnimator a =
           android.animation.ObjectAnimator.ofPropertyValuesHolder(
               v,
               android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, scale),
               android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, scale));
-      a.setDuration(down ? 85 : 165);
-      a.setInterpolator(ease);
+      a.setDuration(down ? 82 : 410);
+      a.setInterpolator(down ? ease : rebound);
       states.addState(down ? new int[] {android.R.attr.state_pressed} : new int[] {}, a);
     }
     v.setStateListAnimator(states);
@@ -263,6 +271,7 @@ final class Projects extends ScrollView {
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
     if (event.getActionMasked() == MotionEvent.ACTION_DOWN) finishIntro();
+    if (e.active != null && e.active.home) return true;
     return super.dispatchTouchEvent(event);
   }
 
@@ -281,13 +290,13 @@ final class Projects extends ScrollView {
     int size = e.d(116);
     layer.addView(badge, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
     e.shell.addView(layer, -1, -1);
-    badge.setScaleX(.91f);
-    badge.setScaleY(.91f);
-    badge.animate().scaleX(1).scaleY(1).setInterpolator(ease).setDuration(305).start();
+    badge.setScaleX(.78f);
+    badge.setScaleY(.78f);
+    badge.animate().scaleX(1).scaleY(1).setInterpolator(rebound).setDuration(440).start();
     layer
         .animate()
         .alpha(0f)
-        .setStartDelay(185)
+        .setStartDelay(245)
         .setDuration(215)
         .setInterpolator(ease)
         .withEndAction(
@@ -302,7 +311,7 @@ final class Projects extends ScrollView {
     android.transition.TransitionSet change = new android.transition.TransitionSet();
     change.addTransition(new android.transition.ChangeBounds());
     change.addTransition(new android.transition.Fade());
-    change.setDuration(185).setInterpolator(ease);
+    change.setDuration(315).setInterpolator(spring);
     android.transition.TransitionManager.beginDelayedTransition(box, change);
   }
 
@@ -311,7 +320,7 @@ final class Projects extends ScrollView {
     section.setVisibility(section.getVisibility() == GONE ? VISIBLE : GONE);
   }
 
-  static void leave(View page, int distance) {
+  static void leave(View page, boolean home) {
     ViewGroup parent = (ViewGroup) page.getParent();
     if (parent == null) return;
     page.animate().cancel();
@@ -320,11 +329,12 @@ final class Projects extends ScrollView {
     if (!animate) return;
     parent.getOverlay().add(page);
     page.animate()
-        .alpha(0f)
-        .translationY(distance)
+        .translationX(home ? page.getWidth() : 0)
+        .translationY(home ? 0 : page.getHeight())
+        .alpha(.6f)
         .setStartDelay(0)
-        .setDuration(145)
-        .setInterpolator(new android.view.animation.AccelerateInterpolator())
+        .setDuration(245)
+        .setInterpolator(new android.view.animation.PathInterpolator(.3f, 0f, .65f, .2f))
         .withEndAction(() -> parent.getOverlay().remove(page))
         .start();
   }

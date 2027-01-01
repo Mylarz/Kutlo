@@ -1,6 +1,12 @@
-# Kutlo Beta 0.17 for Android 10+
+# Kutlo Beta 0.18 for Android 10+
 
-Install over 0.16 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.17 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.18 motion and navigation
+
+Buttons compress on press and spring back on release. Drag down on an editor panel title or handle to dismiss it. Drag right on a project menu header to return. Releasing a short drag settles the panel in place. The back button still works with animations disabled.
+
+Before wider testing, check fast open and close gestures, interrupted drags, keyboard visibility on small screens and Android animation scale set to zero. Test upgraded drafts on more than one device. Compare preview and exported audio timing across cuts, including on a long 4K timeline. Test low storage and reopening after backgrounding.
 
 ## 0.17 playback and motion
 
@@ -162,7 +168,7 @@ Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME 
 
 Run the model tests from this folder with a JDK.
 
-    javac -d out app/src/main/java/studio/pulse/Cue.java app/src/main/java/studio/pulse/TrackTime.java app/src/main/java/studio/pulse/Clips.java tests/Timing.java
+    javac -d out app/src/main/java/studio/pulse/Cue.java app/src/main/java/studio/pulse/TrackTime.java app/src/main/java/studio/pulse/Clips.java app/src/main/java/studio/pulse/Motion.java tests/Timing.java
     java -ea -cp out studio.pulse.Timing
 
 Run python tests/contrast.py to check the main text and timeline palette against the contrast thresholds.

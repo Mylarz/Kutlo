@@ -202,22 +202,79 @@ final class ToolPanel {
     return this;
   }
 
+  // Animate both edges from their current positions so quick changes remain continuous.
+  static final class ChoiceRail extends LinearLayout {
+    final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final RectF rect = new RectF();
+    int current;
+    android.animation.ValueAnimator slide;
+
+    ChoiceRail(Editor e, int selected) {
+      super(e);
+      current = selected;
+      setGravity(Gravity.CENTER_VERTICAL);
+      setBackground(e.projects.card(Editor.panel));
+      setWillNotDraw(false);
+      fill.setColor(0xff304840);
+    }
+
+    void select(int next) {
+      boolean move = current != next && isLaidOut() && Projects.motion();
+      current = next;
+      for (int j = 0; j < getChildCount(); j++) {
+        TextView item = (TextView) getChildAt(j);
+        item.setSelected(j == next);
+        item.setTextColor(j == next ? Editor.mint : 0xffd0d4da);
+      }
+      if (!isLaidOut()) return;
+      if (slide != null) slide.cancel();
+      View item = getChildAt(next);
+      if (!move) {
+        rect.set(item.getLeft(), item.getTop(), item.getRight(), item.getBottom());
+        invalidate();
+        return;
+      }
+      float left = rect.left, right = rect.right;
+      slide = android.animation.ValueAnimator.ofFloat(0, 1);
+      slide.setDuration(385);
+      slide.setInterpolator(Projects.spring);
+      slide.addUpdateListener(
+          a -> {
+            float f = (float) a.getAnimatedValue();
+            rect.left = left + (item.getLeft() - left) * f;
+            rect.right = right + (item.getRight() - right) * f;
+            invalidate();
+          });
+      slide.start();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+      super.onLayout(changed, l, t, r, b);
+      View item = getChildAt(current);
+      if (item != null && (slide == null || !slide.isRunning())) {
+        rect.set(item.getLeft(), item.getTop(), item.getRight(), item.getBottom());
+      }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+      super.onDraw(c);
+      c.drawRoundRect(rect, rect.height() * .48f, rect.height() * .48f, fill);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+      if (slide != null) slide.cancel();
+      super.onDetachedFromWindow();
+    }
+  }
+
   static View choices(Editor e, String[] names, int[] selected, int slot) {
     HorizontalScrollView scroll = new HorizontalScrollView(e);
     scroll.setHorizontalScrollBarEnabled(false);
-    LinearLayout rail = e.row();
+    ChoiceRail rail = new ChoiceRail(e, selected[slot]);
     scroll.addView(rail);
-    Runnable paint =
-        () -> {
-          for (int j = 0; j < rail.getChildCount(); j++) {
-            TextView v = (TextView) rail.getChildAt(j);
-            boolean on = j == selected[slot];
-            if (on && !v.isSelected() && v.isLaidOut()) Projects.enter(v, -e.d(2), 0, 125);
-            v.setSelected(on);
-            v.setTextColor(on ? Editor.mint : 0xffd0d4da);
-            v.setBackground(e.projects.card(on ? 0xff304840 : Editor.panel));
-          }
-        };
     for (int j = 0; j < names.length; j++) {
       int i = j;
       TextView v =
@@ -226,14 +283,18 @@ final class ToolPanel {
               names[i],
               () -> {
                 selected[slot] = i;
-                paint.run();
+                rail.select(i);
+                View item = rail.getChildAt(i);
+                scroll.smoothScrollTo(
+                    Math.max(0, item.getLeft() - (scroll.getWidth() - item.getWidth()) / 2), 0);
               });
+      v.setBackground(null);
       v.setTextSize(13);
       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, e.d(40));
       lp.rightMargin = e.d(5);
       v.setLayoutParams(lp);
     }
-    paint.run();
+    rail.select(selected[slot]);
     scroll.post(
         () -> scroll.scrollTo(Math.max(0, rail.getChildAt(selected[slot]).getLeft() - e.d(10)), 0));
     return scroll;
@@ -254,8 +315,10 @@ final class ToolPanel {
     e.active = null;
     ((InputMethodManager) e.getSystemService(Context.INPUT_METHOD_SERVICE))
         .hideSoftInputFromWindow(page.getWindowToken(), 0);
-    Projects.leave(page, e.d(home ? 18 : 32));
+    Projects.leave(page, home);
     if (home) {
+      e.projects.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+      depth(0, true);
       e.projects.setVisibility(View.VISIBLE);
       e.projects.requestApplyInsets();
       e.projects.visibleCovers();
@@ -275,12 +338,110 @@ final class ToolPanel {
     if (closed != null) closed.run();
   }
 
+  void depth(float amount, boolean animate) {
+    if (!home) return;
+    View base = e.projects;
+    base.animate().cancel();
+    float shift = -amount * base.getWidth() * .16f, scale = 1 - .045f * amount;
+    if (animate && Projects.motion()) {
+      base.animate()
+          .translationX(shift)
+          .scaleX(scale)
+          .scaleY(scale)
+          .alpha(1 - .36f * amount)
+          .setDuration(395)
+          .setInterpolator(Projects.spring)
+          .start();
+    } else {
+      base.setTranslationX(shift);
+      base.setScaleX(scale);
+      base.setScaleY(scale);
+      base.setAlpha(1 - .36f * amount);
+    }
+  }
+
+  void dragHeader() {
+    if (!home) {
+      View handle = new View(e);
+      GradientDrawable pill = e.projects.card(0xff80858d);
+      handle.setBackground(pill);
+      LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(e.d(38), e.d(4));
+      grip.gravity = Gravity.CENTER_HORIZONTAL;
+      grip.topMargin = e.d(6);
+      grip.bottomMargin = e.d(4);
+      LinearLayout gripArea = e.row();
+      gripArea.addView(handle, grip);
+      page.addView(gripArea, 0, new LinearLayout.LayoutParams(-1, e.d(16)));
+    }
+    View.OnTouchListener drag =
+        new View.OnTouchListener() {
+          float origin, last, velocity, offset;
+          long previous;
+          boolean dragging;
+
+          public boolean onTouch(View view, MotionEvent event) {
+            if (!isShowing() || !cancelable) return false;
+            int action = event.getActionMasked();
+            float point = home ? event.getRawX() : event.getRawY();
+            int span = Math.max(1, home ? page.getWidth() : page.getHeight());
+            if (action == MotionEvent.ACTION_DOWN) {
+              origin = last = point;
+              previous = event.getEventTime();
+              dragging = false;
+              velocity = 0;
+              return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+              if (!dragging && point - origin > ViewConfiguration.get(e).getScaledTouchSlop()) {
+                page.animate().cancel();
+                dragging = true;
+                offset = home ? page.getTranslationX() : page.getTranslationY();
+              }
+              if (dragging) {
+                long dt = event.getEventTime() - previous;
+                if (dt > 0)
+                  velocity =
+                      (point - last) * 1000f / dt / e.getResources().getDisplayMetrics().density;
+                float travel = Math.max(0, Math.min(span, point - origin + offset));
+                if (home) page.setTranslationX(travel);
+                else page.setTranslationY(travel);
+                page.setAlpha(1 - .28f * travel / span);
+                depth(1 - travel / span, false);
+              }
+              last = point;
+              previous = event.getEventTime();
+            } else if (dragging
+                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+              dragging = false;
+              if (event.getEventTime() - previous > 90) velocity = 0;
+              if (action == MotionEvent.ACTION_UP
+                  && Motion.dismiss(point - origin, span, velocity)) {
+                cancel();
+                return true;
+              }
+              depth(1, true);
+              page.animate()
+                  .translationX(0)
+                  .translationY(0)
+                  .alpha(1)
+                  .setDuration(385)
+                  .setInterpolator(Projects.spring)
+                  .start();
+            }
+            return true;
+          }
+        };
+    header.setOnTouchListener(drag);
+    if (!home) page.getChildAt(0).setOnTouchListener(drag);
+  }
+
   ToolPanel show() {
     if (e.active != null) e.active.dismiss();
     home = e.projects.getVisibility() == View.VISIBLE;
     e.active = this;
     if (home) {
-      e.projects.setVisibility(View.INVISIBLE);
+      e.projects.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+      depth(1, true);
       page.setOnApplyWindowInsetsListener(
           (v, i) -> {
             v.setPadding(
@@ -307,9 +468,22 @@ final class ToolPanel {
       if (height < 550) size = Math.min(size, (int) (height * .55f));
       e.root.addView(page, -1, e.d(size));
     }
-    Projects.enter(page, e.d(home ? 20 : 34), 0, 220);
-    for (int i = 1; i < Math.min(content.getChildCount(), 6); i++)
-      Projects.enter(content.getChildAt(i), e.d(7), i * 14L, 165);
+    page.setClickable(true);
+    if (cancelable) dragHeader();
+    if (Projects.motion()) {
+      if (home) page.setTranslationX(Math.max(e.shell.getWidth(), e.d(240)));
+      else page.setTranslationY(page.getLayoutParams().height * .83f);
+      page.setAlpha(.38f);
+      page.animate()
+          .translationX(0)
+          .translationY(0)
+          .alpha(1)
+          .setDuration(455)
+          .setInterpolator(Projects.spring)
+          .start();
+      for (int i = 1; i < Math.min(content.getChildCount(), 6); i++)
+        Projects.enter(content.getChildAt(i), e.d(12), 45 + i * 21L, 185);
+    }
     return this;
   }
 }

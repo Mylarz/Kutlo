@@ -2,5 +2,5 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
  namespace 'studio.pulse'
  compileSdk 35
- defaultConfig { applicationId 'studio.kutlo.beta'; minSdk 29; targetSdk 35; versionCode 18; versionName '0.17' }
+ defaultConfig { applicationId 'studio.kutlo.beta'; minSdk 29; targetSdk 35; versionCode 19; versionName '0.18' }
 }
