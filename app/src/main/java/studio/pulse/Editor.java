@@ -77,9 +77,17 @@ public class Editor extends Activity {
         case "Split":
           next = clips.split(pos);
           break;
+        case "Trim L":
+        case "Trim R":
         case "Delete":
-          next = clips.remove(i);
-          target = Math.min(a, next.length - 1);
+          if (op.equals("Trim L")) {
+            next = clips.trim(pos, true);
+            b = pos;
+          } else if (op.equals("Trim R")) {
+            next = clips.trim(pos, false);
+            a = pos;
+          } else next = clips.remove(i);
+          target = op.equals("Trim R") ? a - 1 : Math.min(a, next.length - 1);
           first = Clips.ripple(in, a, b);
           finish = Clips.ripple(out, a, b);
           if (finish <= first) {
@@ -697,7 +705,7 @@ public class Editor extends Activity {
     float width = 0;
     for (String line : shown) width = Math.max(width, paint.measureText(line));
     float hw = width * p[2] / 200 + d(6),
-        hh = shown.length * paint.getTextSize() * 1.04f * p[2] / 200 + d(5);
+        hh = shown.length * paint.getTextSize() * q.lineStep() * p[2] / 200 + d(5);
     return new RectF(x - hw, y - hh, x + hw, y + hh);
   }
 
@@ -1168,7 +1176,11 @@ public class Editor extends Activity {
                                     q.scaleIn,
                                     q.scaleOut,
                                     q.overlap,
-                                    q.upper))
+                                    q.upper,
+                                    q.outline,
+                                    q.leading,
+                                    q.align,
+                                    q.shadow))
                             .toString())
                     .apply();
                 toast("Style saved");
@@ -1194,6 +1206,10 @@ public class Editor extends Activity {
                 t.scaleOut = a.optInt(14, 100);
                 t.overlap = a.optInt(15);
                 t.upper = a.optBoolean(16);
+                t.outline = bounded(a, 17, 0, 0, 14);
+                t.leading = bounded(a, 18, 104, 70, 200);
+                t.align = bounded(a, 19, 0, -1, 1);
+                t.shadow = bounded(a, 20, 10, 0, 50);
                 if (!font(t.font)) t.font = "";
                 q.styleFrom(t);
                 update();
@@ -1976,6 +1992,13 @@ public class Editor extends Activity {
         "Motion",
         () ->
             details.setVisibility(details.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    LinearLayout layout = new LinearLayout(this);
+    layout.setOrientation(1);
+    layout.setVisibility(View.GONE);
+    option(
+        controls,
+        "Layout",
+        () -> layout.setVisibility(layout.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
     refreshFont =
         () -> {
           face.setText(
@@ -1990,6 +2013,32 @@ public class Editor extends Activity {
     refreshFont.run();
     Runnable sliders =
         () -> {
+          layout.removeAllViews();
+          int[] alignment = {temp.align + 1};
+          LinearLayout alignRow = row();
+          layout.addView(alignRow);
+          Runnable highlight =
+              () -> {
+                for (int j = 0; j < 3; j++)
+                  ((TextView) alignRow.getChildAt(j)).setTextColor(alignment[0] == j ? mint : -1);
+              };
+          for (String label : new String[] {"Left", "Center", "Right"}) {
+            int i = alignRow.getChildCount();
+            option(
+                alignRow,
+                label,
+                () -> {
+                  temp.align = i - 1;
+                  alignment[0] = i;
+                  highlight.run();
+                  overlay.invalidate();
+                });
+          }
+          highlight.run();
+          slider(layout, "Line height", temp.leading, 70, 200, 1, n -> temp.leading = n);
+          slider(layout, "Tracking", temp.spacing, -10, 50, 1, n -> temp.spacing = n);
+          slider(layout, "Stroke", temp.outline, 0, 14, 1, n -> temp.outline = n);
+          slider(layout, "Shadow", temp.shadow, 0, 50, 1, n -> temp.shadow = n);
           details.removeAllViews();
           slider(details, "Fade in", temp.fadeIn, 0, 200, 10, n -> temp.fadeIn = n);
           slider(details, "Fade out", temp.fadeOut, 0, 200, 10, n -> temp.fadeOut = n);
@@ -2008,6 +2057,7 @@ public class Editor extends Activity {
         };
     alpha.run();
     box.addView(details);
+    box.addView(layout);
     LinearLayout defaults = row();
     box.addView(defaults);
     TextView saveAs =
@@ -2032,21 +2082,19 @@ public class Editor extends Activity {
           Cue saved = defaultStyle();
           String[] options =
               saved == null
-                  ? new String[] {"Anton • Difference", "Plain text"}
-                  : new String[] {
-                    "Anton • Difference", "Plain text", "Project preset", "Clear project preset"
-                  };
+                  ? new String[] {"Plain text"}
+                  : new String[] {"Plain text", "Project preset", "Clear project preset"};
           new AlertDialog.Builder(this)
               .setTitle("Text presets")
               .setItems(
                   options,
                   (dialog, i) -> {
-                    if (i == 3) {
+                    if (i == 2) {
                       prefs.edit().remove("preset").apply();
                       toast("Project preset cleared");
                       return;
                     }
-                    Cue src = i == 0 ? Cue.anton() : i == 1 ? new Cue("", 0, 1) : saved;
+                    Cue src = i == 0 ? new Cue("", 0, 1) : saved;
                     if (editing == null) temp.preset(src);
                     else temp.styleFrom(src);
                     style[0] = src.style;
@@ -2565,8 +2613,10 @@ public class Editor extends Activity {
     if (cutting) {
       tool("Done", () -> cutMode(false));
       for (String action :
-          new String[] {"Split", "Delete", "Copy", "Beat cut", "Left", "Right", "Merge"})
-        tool(action, () -> changeClip(action));
+          new String[] {
+            "Split", "Delete", "Copy", "Beat cut", "Trim L", "Trim R", "Left", "Right", "Merge"
+          }) tool(action, () -> changeClip(action));
+      tool("Clip FX", grade::clip);
       tool("Trim", this::more);
       return;
     }
@@ -3556,7 +3606,11 @@ public class Editor extends Activity {
                   q.scaleIn,
                   q.scaleOut,
                   q.overlap,
-                  q.upper)));
+                  q.upper,
+                  q.outline,
+                  q.leading,
+                  q.align,
+                  q.shadow)));
     }
     return arr;
   }
@@ -3621,6 +3675,10 @@ public class Editor extends Activity {
       q.scaleOut = bounded(z, 29, 100, 10, 200);
       q.overlap = bounded(z, 30, 0, 0, 1000);
       q.upper = z.optBoolean(31);
+      q.outline = bounded(z, 32, 0, 0, 14);
+      q.leading = bounded(z, 33, 104, 70, 200);
+      q.align = bounded(z, 34, 0, -1, 1);
+      q.shadow = bounded(z, 35, 10, 0, 50);
       q.animation = z.optInt(20, 0);
       q.accent = z.optInt(21, 0xffffc38e);
       JSONArray colors = z.optJSONArray(22);

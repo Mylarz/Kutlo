@@ -90,6 +90,7 @@ final class Glyph extends Drawable {
       case "Curve":
         s = "M3 21C16 21 8 3 21 3";
         break;
+      case "Clip FX":
       case "FX":
         s = "M4 5H20M4 12H20M4 19H20M8 3V7M16 10V14M10 17V21";
         break;
@@ -114,6 +115,8 @@ final class Glyph extends Drawable {
       case "Overlay":
         s = "M7 16H3V4H17V7M8 9H21V20H8Z";
         break;
+      case "Trim L":
+      case "Trim R":
       case "Trim":
         s = "M7 3V21M17 3V21M4 6H20M4 18H20";
         break;

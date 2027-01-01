@@ -10,20 +10,14 @@ class Cue {
   float a = 0, b = 1;
   int opacity = 100, fadeIn, fadeOut, scaleIn = 100, scaleOut = 100, overlap;
   boolean upper, previewStyle;
+  int outline, leading = 104, align, shadow = 10;
 
-  static Cue anton() {
-    Cue q = new Cue("", 0, 1);
-    q.font = "Anton";
-    q.upper = q.invert = true;
-    q.size = 22;
-    q.y = q.y2 = .5f;
-    q.opacity = 70;
-    q.fadeIn = 150;
-    q.fadeOut = 180;
-    q.scaleIn = 90;
-    q.scaleOut = 110;
-    q.overlap = 100;
-    return q;
+  float offset(float width, float lineWidth) {
+    return align * (width - lineWidth) * .5f;
+  }
+
+  float lineStep() {
+    return leading / 100f;
   }
 
   String display(String s) {
@@ -73,6 +67,10 @@ class Cue {
   }
 
   void styleFrom(Cue src) {
+    outline = src.outline;
+    leading = src.leading;
+    align = src.align;
+    shadow = src.shadow;
     opacity = src.opacity;
     fadeIn = src.fadeIn;
     fadeOut = src.fadeOut;

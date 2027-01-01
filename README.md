@@ -1,12 +1,20 @@
-# Kutlo Beta 0.13 for Android 10+
+# Kutlo Beta 0.14 for Android 10+
 
-Install over 0.12 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.13 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
 
-## 0.13 lyric tools
+## 0.14
 
-Open Text or Edit, then Presets → Anton • Difference. Use Save this as preset to set the default for new text and pasted lyrics in this project. The default keeps the style and starting position without copying text, timings or keyframes. Clear it from Presets. Existing captions stay unchanged.
+Text → Layout includes alignment, tracking, line height, stroke and shadow. Stroke expands the mask on Difference text. Shadow applies to regular lettering. Only user-saved project presets appear alongside Plain text.
 
-Anton uses uppercase, 70% fill opacity, 150 ms in, 180 ms out, continuous 90–110% scale and 100 ms overlap. Motion adjusts the fades, scales and overlap. Short words compress both fades proportionally. Overlap applies to adjacent pasted lines and automatic word splits. Manually placed boundaries stay exact.
+On V1, Trim L removes the part before the playhead in the selected clip. Trim R removes the part after it. Use Undo to restore footage. Clip FX creates or opens a timeline adjustment matching the current clip range. Like other adjustment layers, it stays at those times if you reorder footage.
+
+Video FX groups controls under Color, Frame and Effects. Frame X and Y adjust the crop after zooming in. Color adjustments, horizontal and vertical flips, zoom, framing and vignette work in GPU and compatibility exports.
+
+## Lyric tools
+
+Open Text or Edit and choose a font, style and motion. Use Save this as preset to set the default for new text and pasted lyrics in this project. The default keeps the style and starting position without copying text, timings or keyframes. Clear it from Presets. Existing captions stay unchanged.
+
+Motion adjusts the fades, scales and overlap. Short words compress both fades proportionally. Overlap applies to adjacent pasted lines and automatic word splits. Manually placed boundaries stay exact.
 
 Tap the font name to import a TTF or OTF from Files. Keep imported files accessible on this device. Anton is bundled under the SIL Open Font License in app/src/main/assets/OFL.txt.
 

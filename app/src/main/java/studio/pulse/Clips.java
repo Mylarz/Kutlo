@@ -88,6 +88,15 @@ final class Clips {
     return out.toString();
   }
 
+  Clips trim(int t, boolean left) {
+    int i = index(t);
+    if (t <= start[i] || t >= end(i) || (left ? end(i) - t : t - start[i]) < 50)
+      throw new IllegalArgumentException("Leave at least 50 ms of this clip.");
+    List<Integer> list = ranges();
+    list.set(2 * i + (left ? 0 : 1), map(t));
+    return new Clips(sourceLength, list);
+  }
+
   Clips split(int t) {
     int i = index(t);
     if (t - start[i] < 50 || end(i) - t < 50)

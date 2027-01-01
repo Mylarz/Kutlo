@@ -307,9 +307,24 @@ class Timing {
       throw new AssertionError();
     } catch (IllegalArgumentException expected) {
     }
-    Cue anton = Cue.anton();
+    Cue anton = new Cue("", 0, 1);
+    assert anton.font.isEmpty() && !anton.upper && !anton.invert && anton.opacity == 100;
+    anton.font = "Anton";
+    anton.upper = anton.invert = true;
+    anton.opacity = 70;
+    anton.fadeIn = 150;
+    anton.fadeOut = 180;
+    anton.scaleIn = 90;
+    anton.scaleOut = 110;
+    anton.overlap = 100;
+    anton.outline = 4;
+    anton.leading = 120;
+    anton.align = -1;
+    anton.shadow = 22;
     Cue lyricSample = new Cue("one two three", 100, 1100);
     lyricSample.preset(anton);
+    assert lyricSample.offset(200, 100) == -50 && lyricSample.lineStep() == 1.2f;
+    assert lyricSample.outline == 4 && lyricSample.shadow == 22;
     assert lyricSample.display(lyricSample.line).equals("ONE TWO THREE")
         && lyricSample.font.equals("Anton")
         && lyricSample.invert;
@@ -361,6 +376,14 @@ class Timing {
         && beatSections.start[2] == 2200
         && beatSections.start[3] == 6000;
     for (int t = 0; t < deleted.length; t++) assert beatSections.map(t) == deleted.map(t);
+    Clips trimStart = deleted.trim(2100, true), trimEnd = deleted.trim(2100, false);
+    assert trimStart.map(1999) == 1999 && trimStart.map(2000) == 5100 && trimStart.length == 6900;
+    assert trimEnd.map(2099) == 5099 && trimEnd.length == 2100;
+    try {
+      deleted.trim(2010, false);
+      throw new AssertionError();
+    } catch (IllegalArgumentException expected) {
+    }
     Clips duplicate = deleted.copy(0);
     assert duplicate.map(2000) == 0 && duplicate.map(4000) == 5000 && duplicate.length == 9000;
     Clips rearranged = deleted.swap(0, 1);

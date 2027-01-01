@@ -21,7 +21,17 @@ final class Grade {
     "VHS",
     "Film grain",
     "Camera push",
-    "3D tilt"
+    "3D tilt",
+    "Hue shift",
+    "Sepia",
+    "Negative",
+    "Tint",
+    "Zoom",
+    "Frame X",
+    "Frame Y",
+    "Mirror",
+    "Flip",
+    "Vignette"
   };
   int[] v = new int[NAMES.length];
   int from = 0, to = Integer.MAX_VALUE;
@@ -67,8 +77,7 @@ final class Grade {
   void unpack(String s) {
     try {
       JSONArray a = new JSONArray(s);
-      for (int i = 0; i < v.length; i++)
-        v[i] = Math.max(i < 4 ? -100 : 0, Math.min(100, a.optInt(i)));
+      for (int i = 0; i < v.length; i++) v[i] = Math.max(-offset(i), Math.min(100, a.optInt(i)));
     } catch (Exception ignored) {
       Arrays.fill(v, 0);
     }
@@ -85,6 +94,33 @@ final class Grade {
         .putInt("gradeOut", to)
         .apply();
     e.update();
+  }
+
+  void clip() {
+    int i = e.clips.index(e.pos);
+    for (Grade g : layers)
+      if (g.from == e.clips.start[i] && g.to == e.clips.end(i)) {
+        g.edit();
+        return;
+      }
+    if (layers.size() >= 24) {
+      e.toast("Use up to 24 adjustments.");
+      return;
+    }
+    Grade g = new Grade(e);
+    g.from = e.clips.start[i];
+    g.to = e.clips.end(i);
+    g.fresh = true;
+    layers.add(g);
+    g.edit();
+  }
+
+  static int offset(int i) {
+    return i < 4 || i == 13 || i == 16 || i == 18 || i == 19 ? 100 : 0;
+  }
+
+  static String label(int i, int n) {
+    return NAMES[i] + "   " + (i == 13 ? Math.round(n * 1.8f) + "°" : n + "%");
   }
 
   void menu() {
@@ -153,10 +189,13 @@ final class Grade {
     SharedPreferences bank = e.getSharedPreferences("videoPresets", 0);
     LinearLayout actions = e.row();
     box.addView(actions);
+    CheckBox[] checks = new CheckBox[v.length];
     SeekBar[] sliders = new SeekBar[v.length];
     Runnable refresh =
         () -> {
-          for (int j = 0; j < v.length; j++) sliders[j].setProgress(v[j] + (j < 4 ? 100 : 0));
+          for (int j = 0; j < v.length; j++)
+            if (checks[j] != null) checks[j].setChecked(v[j] != 0);
+            else sliders[j].setProgress(v[j] + offset(j));
           e.overlay.invalidate();
         };
     e.button(
@@ -234,19 +273,51 @@ final class Grade {
             e.overlay.invalidate();
           });
     }
+    LinearLayout tabs = e.row();
+    box.addView(tabs);
+    LinearLayout[] pages = {panel.column(), panel.column(), panel.column()};
+    String[] labels = {"Color", "Frame", "Effects"};
+    for (LinearLayout page : pages) box.addView(page);
+    java.util.function.IntConsumer select =
+        n -> {
+          for (int k = 0; k < pages.length; k++) {
+            pages[k].setVisibility(n == k ? android.view.View.VISIBLE : android.view.View.GONE);
+            ((TextView) tabs.getChildAt(k)).setTextColor(n == k ? Editor.mint : -1);
+          }
+        };
+    for (int k = 0; k < pages.length; k++) {
+      int index = k;
+      e.option(tabs, labels[k], () -> select.accept(index));
+    }
+    select.accept(this == e.grade ? 0 : 1);
     for (int j = 0; j < v.length; j++) {
-      int i = j, offset = i < 4 ? 100 : 0;
-      TextView name = panel.label(NAMES[i] + "   " + v[i], 14, -1);
-      box.addView(name);
+      int i = j, offset = offset(i);
+      LinearLayout page =
+          pages[i < 4 || i >= 13 && i <= 16 ? 0 : i >= 17 && i <= 21 || i == 11 || i == 12 ? 1 : 2];
+      if (i == 20 || i == 21) {
+        CheckBox check = new CheckBox(e);
+        check.setText(NAMES[i]);
+        check.setChecked(v[i] != 0);
+        page.addView(check);
+        checks[i] = check;
+        check.setOnCheckedChangeListener(
+            (b, on) -> {
+              v[i] = on ? 100 : 0;
+              e.overlay.invalidate();
+            });
+        continue;
+      }
+      TextView name = panel.label(label(i, v[i]), 14, -1);
+      page.addView(name);
       SeekBar slider = sliders[i] = new SeekBar(e);
       slider.setMax(100 + offset);
       slider.setProgress(v[i] + offset);
-      box.addView(slider, -1, e.d(44));
+      page.addView(slider, -1, e.d(44));
       slider.setOnSeekBarChangeListener(
           new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int n, boolean user) {
               v[i] = n - offset;
-              name.setText(NAMES[i] + "   " + v[i]);
+              name.setText(label(i, v[i]));
               e.overlay.invalidate();
             }
 
@@ -283,6 +354,30 @@ final class Grade {
     return preview;
   }
 
+  // Same affine RGB transform feeds Canvas and the GPU.
+  static ColorMatrix color(int[] v) {
+    double angle = v[13] * Math.PI / 100;
+    float a = (float) Math.cos(angle), b = (float) Math.sin(angle) / 1.7320508f, k = (1 - a) / 3;
+    ColorMatrix m =
+        new ColorMatrix(
+            new float[] {
+              k + a, k - b, k + b, 0, 0, k + b, k + a, k - b, 0, 0, k - b, k + b, k + a, 0, 0, 0, 0,
+              0, 1, 0
+            });
+    float s = v[14] * .01f, u = 1 - s;
+    m.postConcat(
+        new ColorMatrix(
+            new float[] {
+              u + .393f * s, .769f * s, .189f * s, 0, 0, .349f * s, u + .686f * s, .168f * s, 0, 0,
+              .272f * s, .534f * s, u + .131f * s, 0, 0, 0, 0, 0, 1, 0
+            }));
+    float neg = v[15] * .01f, g = 1 - 2 * neg, t = v[16] * .48f, o = 255 * neg;
+    m.postConcat(
+        new ColorMatrix(
+            new float[] {g, 0, 0, 0, o + t, 0, g, 0, 0, o - t, 0, 0, g, 0, o + t, 0, 0, 0, 1, 0}));
+    return m;
+  }
+
   void draw(Canvas c, Bitmap image, int t) {
     int[] v = at(t);
     int w = c.getWidth(), h = c.getHeight();
@@ -296,12 +391,34 @@ final class Grade {
     grade.postConcat(
         new ColorMatrix(
             new float[] {
-              contrast, 0, 0, 0, bias + temp, 0, contrast, 0, 0, bias, 0, 0, contrast, 0,
-              bias - temp, 0, 0, 0, 1, 0
+              contrast,
+              0,
+              0,
+              0,
+              bias + temp,
+              0,
+              contrast,
+              0,
+              0,
+              bias,
+              0,
+              0,
+              contrast,
+              0,
+              bias - temp,
+              0,
+              0,
+              0,
+              1,
+              0
             }));
+    grade.postConcat(color(v));
     p.setColorFilter(new ColorMatrixColorFilter(grade));
     c.drawColor(Color.BLACK);
     c.save();
+    float crop = v[17] * .01f;
+    c.translate(-v[18] * .005f * crop * w, -v[19] * .005f * crop * h);
+    c.scale((1 + crop) * (v[20] > 0 ? -1 : 1), (1 + crop) * (v[21] > 0 ? -1 : 1), w * .5f, h * .5f);
     float shake = v[4] / 1800f;
     float zoom = 1 + 2 * shake + v[11] * u * .008f + v[8] * .00065f;
     c.translate((float) Math.sin(t * .053) * shake * w, (float) Math.cos(t * .074) * shake * h);
@@ -361,6 +478,21 @@ final class Grade {
       }
     }
     c.restore();
+    if (v[22] > 0) {
+      p.reset();
+      p.setShader(
+          new RadialGradient(
+              .5f,
+              .5f,
+              .7071068f,
+              new int[] {0, 0, Color.argb(Math.round(2.55f * v[22]), 0, 0, 0)},
+              new float[] {0, .35f, 1},
+              Shader.TileMode.CLAMP));
+      c.save();
+      c.scale(w, h);
+      c.drawRect(0, 0, 1, 1, p);
+      c.restore();
+    }
     if (v[9] > 0) {
       p.reset();
       p.setColor(Color.argb(v[9], 0, 0, 0));
