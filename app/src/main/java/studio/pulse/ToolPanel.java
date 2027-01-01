@@ -19,6 +19,7 @@ final class ToolPanel {
   final TextView title, message;
   final Map<Integer, TextView> actions = new HashMap<>();
   final ScrollView scroller;
+  int preferredHeight;
   boolean hideTransport, home, cancelable = true, expanded;
   Runnable cancelled, closed;
 
@@ -36,6 +37,7 @@ final class ToolPanel {
     title = label("", 16, -1);
     title.setTypeface(Typeface.DEFAULT_BOLD);
     title.setSingleLine();
+    title.setAutoSizeTextTypeUniformWithConfiguration(12, 19, 1, 1);
     title.setEllipsize(android.text.TextUtils.TruncateAt.END);
     title.setGravity(Gravity.CENTER_VERTICAL);
     e.flex(header, title);
@@ -102,6 +104,9 @@ final class ToolPanel {
     TextView v = e.button(header, name, () -> {});
     actions.put(id, v);
     v.setTextSize(13);
+    v.setMaxWidth(e.d(150));
+    v.setSingleLine();
+    v.setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, 1);
     v.setPadding(e.d(9), 0, e.d(9), 0);
     v.setLayoutParams(new LinearLayout.LayoutParams(-2, e.d(36)));
     if (id == -1) e.accent(v);
@@ -196,7 +201,8 @@ final class ToolPanel {
       int j = i;
       Projects.press(v);
       v.setOnClickListener(a -> pick.choose(this, j));
-      options.addView(v, -1, e.d(48));
+      v.setMinHeight(e.d(48));
+      options.addView(v, -1, -2);
     }
     content.addView(options);
     return this;
@@ -437,6 +443,25 @@ final class ToolPanel {
 
   ToolPanel show() {
     if (e.active != null) e.active.dismiss();
+    e.root.getOverlay().clear();
+    e.shell.getOverlay().clear();
+    if (actions.size() > 1
+        || !actions.isEmpty()
+            && e.getResources().getConfiguration().screenWidthDp
+                < 380 * e.getResources().getConfiguration().fontScale) {
+      LinearLayout buttons = e.row();
+      while (header.getChildCount() > 2) {
+        TextView item = (TextView) header.getChildAt(2);
+        header.removeViewAt(2);
+        item.setSingleLine();
+        item.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 1);
+        item.setPadding(e.d(4), 0, e.d(4), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, e.d(44), 1);
+        lp.setMargins(e.d(3), e.d(4), e.d(3), e.d(4));
+        buttons.addView(item, lp);
+      }
+      page.addView(buttons, 1, new LinearLayout.LayoutParams(-1, -2));
+    }
     home = e.projects.getVisibility() == View.VISIBLE;
     e.active = this;
     if (home) {
@@ -466,7 +491,8 @@ final class ToolPanel {
       int size =
           exclusive && !hideTransport ? 260 : Math.min(385, Math.max(240, (int) (height * .45f)));
       if (height < 550) size = Math.min(size, (int) (height * .55f));
-      e.root.addView(page, -1, e.d(size));
+      preferredHeight = e.d(size);
+      e.root.addView(page, -1, preferredHeight);
     }
     page.setClickable(true);
     if (cancelable) dragHeader();

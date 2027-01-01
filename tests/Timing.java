@@ -1,7 +1,133 @@
 package studio.pulse;
 
 class Timing {
+  static void studio() {
+    Cue first = new Cue("One & two\nNext", 1200, 2350);
+    first.taps = new int[] {1200, 1400, 1600, 2000};
+    Cue last = new Cue("Last", 3100, 3500);
+    java.util.List<Cue> lines = java.util.Arrays.asList(last, first);
+    for (int type : new int[] {1, 2}) {
+      String text = Captions.render(lines, 1000, 3300, type);
+      java.util.List<Cue> copy =
+          Captions.parse("\ufeff" + text.replace("\n", "\r\n"), 1000, 4000, null);
+      assert copy.size() == 2
+          && copy.get(0).start == 1200
+          && copy.get(1).end == 3300
+          && copy.get(0).line.equals(first.line);
+    }
+    assert Captions.parse(Captions.render(lines, 1000, 4000, 3), 1000, 4000, null).get(1).start
+        == 3100;
+    assert Captions.render(lines, 1000, 4000, 4).startsWith("One");
+    assert Captions.parse(Captions.render(lines, 1500, 4000, 5), 1500, 4000, null).size() == 4;
+    try {
+      Captions.parse("bad --> input", 0, 2000, null);
+      throw new AssertionError();
+    } catch (IllegalArgumentException expected) {
+    }
+    String[] input = {
+      "one",
+      "one   two",
+      "one!",
+      "one two",
+      "one\ntwo",
+      "[time] one",
+      "one one",
+      "one",
+      "oNE",
+      "“one”"
+    };
+    String[] output = {
+      "two", "one two", "one", "one\ntwo", "one two", "one", "one", "oneonetwoone", "One", "\"one\""
+    };
+    for (int i = 0; i < 10; i++) {
+      Cue q = new Cue(input[i], 0, 500);
+      Captions.rewrite(q, i, "one", i == 7 ? "twoone" : "two");
+      assert q.line.equals(output[i]) : q.line;
+    }
+    Captions.rewrite(first, 3, "", "");
+    assert first.timed();
+    Captions.rewrite(first, 0, "two", "two more");
+    assert first.taps.length == 0;
+    java.util.TreeSet<Integer> beats =
+        new java.util.TreeSet<>(java.util.Arrays.asList(10, 110, 310, 900));
+    int[][] expected = {
+      {450, 800},
+      {250, 688},
+      {310, 650},
+      {300, 850},
+      {300, 850},
+      {300, 450},
+      {300, 800},
+      {450, 650},
+      {300, 1000},
+      {250, 750},
+      {350, 650}
+    };
+    for (int i = 0; i < 11; i++) {
+      Cue q = new Cue("one two", 300, i == 4 ? 950 : 650);
+      q.taps = new int[] {310, 600};
+      Captions.timing(
+          java.util.Arrays.asList(q, new Cue("three", 850, 1100)),
+          i,
+          150,
+          i == 10 ? 350 : 250,
+          1250,
+          1800,
+          beats);
+      assert q.start == expected[i][0] && q.end == expected[i][1] && q.timed()
+          : i + " " + q.start + " " + q.end;
+    }
+    Cue q = new Cue("ONE!", 100, 850);
+    q.taps = new int[] {250};
+    for (int i = 0; i < 7; i++) {
+      java.util.TreeSet<Integer> set =
+          Captions.markers(
+              beats,
+              java.util.Arrays.asList(q),
+              new int[] {0, 555, 1000},
+              i,
+              i == 6 ? 250 : 10,
+              100,
+              800);
+      assert set.contains(10)
+          && set.contains(900)
+          && set.size() == new int[] {5, 3, 4, 5, 5, 5, 3}[i];
+      assert set.contains(new int[] {210, 110, 120, 100, 250, 555, 110}[i]);
+    }
+    Cue template = new Cue("x", 0, 100);
+    template.size = 22;
+    for (int i = 0; i < 12; i++) {
+      Captions.style(
+          q,
+          i,
+          new String[] {"", "one", "", "70", "12", "0", "", "", "120", "3", "150", "40"}[i],
+          template);
+      if (i == 0) assert q.size == 22;
+      if (i == 1) assert q.highlights.contains(0);
+    }
+    assert q.highlights.isEmpty()
+        && q.opacity == 70
+        && q.size == 12
+        && q.invert
+        && !q.timed()
+        && q.leading == 120
+        && q.outline == 3
+        && q.fadeOut == 150
+        && q.y == .4f;
+    java.util.List<Cue> review =
+        java.util.Arrays.asList(
+            new Cue("test words", 0, 120),
+            new Cue("test words", 110, 300),
+            new Cue("this is a line with well over forty two characters", 2400, 9000));
+    for (int i = 0; i < 10; i++)
+      assert Captions.review(review, i, "TEST", 50, 10000).size()
+              == new int[] {2, 1, 2, 2, 1, 1, 3, 1, 1, 1}[i]
+          : i;
+    System.out.println("Studio conversions, text, timing, style, markers and review checks passed");
+  }
+
   public static void main(String[] args) {
+    studio();
     float maxButton = 0, maxPanel = 0;
     for (int j = 0; j <= 1000; j++) {
       float t = j / 1000f;

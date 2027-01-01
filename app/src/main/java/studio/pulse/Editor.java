@@ -13,6 +13,7 @@ import java.util.*;
 import org.json.*;
 
 public final class Editor extends Activity {
+  final Studio studio = new Studio(this);
   static final int mint = 0xff78e4c0, panel = 0xff222326, bg = 0xff121315;
   LinearLayout root, top, transport;
   FrameLayout shell;
@@ -315,7 +316,9 @@ public final class Editor extends Activity {
             android.content.res.ColorStateList.valueOf(0x33ffffff),
             new android.graphics.drawable.InsetDrawable(new Glyph(name, color, d(22)), d(12)),
             null));
-    v.setLayoutParams(new LinearLayout.LayoutParams(d(46), d(46)));
+    v.setLayoutParams(
+        new LinearLayout.LayoutParams(
+            d(getResources().getConfiguration().screenWidthDp < 354 ? 39 : 46), d(46)));
     if (name.equals("Beat") || name.equals("Collapse") || name.equals("Expand")) {
       v.setBackgroundResource(android.R.drawable.list_selector_background);
       v.setGravity(17);
@@ -343,7 +346,22 @@ public final class Editor extends Activity {
     super.onCreate(b);
     Art.fonts.put("Anton", Typeface.createFromAsset(getAssets(), "Anton-Regular.ttf"));
     prefs = getSharedPreferences("project", 0);
-    root = new LinearLayout(this);
+    root =
+        new LinearLayout(this) {
+          @Override
+          protected void onMeasure(int width, int height) {
+            if (active != null && active.page.getParent() == this) {
+              int available =
+                  MeasureSpec.getSize(height)
+                      - getPaddingTop()
+                      - getPaddingBottom()
+                      - (transport.getVisibility() == View.GONE ? 0 : d(52));
+              active.page.getLayoutParams().height =
+                  Math.min(active.preferredHeight, Math.max(0, available));
+            }
+            super.onMeasure(width, height);
+          }
+        };
     root.setOrientation(1);
     root.setBackgroundColor(bg);
     shell = new FrameLayout(this);
@@ -402,7 +420,9 @@ public final class Editor extends Activity {
     icon(redo, "Redo", -1);
     TextView exportAction = button(top, "Export", this::export);
     accent(exportAction);
-    exportAction.setLayoutParams(new LinearLayout.LayoutParams(-2, d(38)));
+    exportAction.setSingleLine();
+    exportAction.setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, 1);
+    exportAction.setLayoutParams(new LinearLayout.LayoutParams(d(91), d(42)));
     stage = new FrameLayout(this);
     root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
     stage.setBackgroundColor(0xff070708);
@@ -453,7 +473,7 @@ public final class Editor extends Activity {
     clock.setPadding(d(5), 0, 0, 0);
     clock.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
     clock.setSingleLine();
-    clock.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, 2);
+    clock.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, 1);
     clock.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
     TextView back =
         button(
@@ -494,7 +514,7 @@ public final class Editor extends Activity {
         });
     LinearLayout right = row();
     right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-    flex(bar, right);
+    bar.addView(right, d(getResources().getConfiguration().screenWidthDp < 354 ? 78 : 94), -1);
     TextView beat = button(right, "", this::beat);
     icon(beat, "Beat", 0xffffb58e);
     beat.setContentDescription("Toggle beat. Hold for BPM.");
@@ -870,6 +890,8 @@ public final class Editor extends Activity {
   boolean manipulating;
 
   void guides(Canvas c) {
+    if (ready && !busy) studio.draw(c);
+    if (studio.clean || studio.hide) return;
     if (wide
         || !ready
         || busy
@@ -984,7 +1006,7 @@ public final class Editor extends Activity {
 
   void preview(Canvas c) {
     Bitmap source = null;
-    ArrayList<Cue> preview = cues;
+    ArrayList<Cue> preview = studio.hide ? studio.empty : cues;
     if (timingWave != null && timingPreview != null) {
       preview = new ArrayList<>(cues);
       preview.remove(selected);
@@ -1554,6 +1576,10 @@ public final class Editor extends Activity {
       if (req == 8 && !sequence.items.isEmpty()) sequence.show();
       return;
     }
+    if (req >= 60 && req <= 68) {
+      studio.fileResult(req, data.getData());
+      return;
+    }
     if (req == 8) {
       sequence.result(data);
       return;
@@ -1609,6 +1635,7 @@ public final class Editor extends Activity {
               return;
             }
             projects.activate(id);
+            studio.reset();
             styleClipboard = null;
             heading.setText(prefs.getString("name", "Kutlo"));
             timeline.zoom = 1;
@@ -1943,7 +1970,8 @@ public final class Editor extends Activity {
     body.addView(header, -1, d(48));
     TextView h = new TextView(this);
     h.setText(title);
-    h.setTextSize(17);
+    h.setSingleLine();
+    h.setAutoSizeTextTypeUniformWithConfiguration(11, 18, 1, 1);
     h.setTextColor(-1);
     h.setTypeface(Typeface.DEFAULT_BOLD);
     h.setGravity(Gravity.CENTER_VERTICAL);
@@ -2204,7 +2232,8 @@ public final class Editor extends Activity {
     TextView v = button(row, name, action);
     v.setPadding(d(3), 0, d(3), 0);
     v.setMaxLines(1);
-    v.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 2);
+    v.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 1);
+    v.setEllipsize(android.text.TextUtils.TruncateAt.END);
     v.setLayoutParams(new LinearLayout.LayoutParams(0, d(44), 1));
     return v;
   }
@@ -2376,14 +2405,19 @@ public final class Editor extends Activity {
     LinearLayout r = row();
     box.addView(r, -1, d(42));
     TextView label = projects.text(title, 13, -1), value = projects.text("", 13, mint);
-    r.addView(label, d(88), -2);
+    for (TextView item : new TextView[] {label, value}) {
+      item.setSingleLine();
+      item.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, 1);
+    }
+    r.addView(label, d(88), -1);
+    label.setGravity(Gravity.CENTER_VERTICAL);
     SeekBar bar = new SeekBar(this);
     bar.setContentDescription(title);
     bar.setMax(max - min);
     bar.setProgress(val / unit - min);
     flex(r, bar);
-    r.addView(value, d(62), -2);
-    value.setGravity(Gravity.END);
+    r.addView(value, d(66), -1);
+    value.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     String suffix = unit == 1 ? "%" : " ms";
     value.setText(val + suffix);
     bar.setOnSeekBarChangeListener(
@@ -2615,6 +2649,7 @@ public final class Editor extends Activity {
   Cue draft, editing;
 
   void edit(Cue old) {
+    studio.hide = false;
     if (!ready) {
       pick();
       return;
@@ -2747,9 +2782,10 @@ public final class Editor extends Activity {
                 reflect.run();
               });
       control.setPadding(0, 0, 0, 0);
-      control.setTextSize(13);
+      control.setSingleLine();
+      control.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, 1);
       control.setMinWidth(0);
-      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, d(37), 1);
+      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, d(44), i == 3 ? 1.55f : 1);
       l.setMargins(d(2), 0, d(2), 0);
       control.setLayoutParams(l);
     }
@@ -2764,7 +2800,10 @@ public final class Editor extends Activity {
     size.setContentDescription("Text size");
     flex(sizeRow, size);
     TextView amount = projects.text("" + temp.size, 14, -1);
-    sizeRow.addView(amount, d(29), -2);
+    amount.setSingleLine();
+    amount.setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, 1);
+    amount.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    sizeRow.addView(amount, d(35), -1);
     size.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
           public void onProgressChanged(SeekBar s, int n, boolean user) {
@@ -2857,12 +2896,14 @@ public final class Editor extends Activity {
     v.setTextColor(title.equals("Delete") ? 0xffff998b : color);
     v.setTypeface(Typeface.create("sans-serif-medium", 0));
     v.setSingleLine();
-    v.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, 2);
+    v.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 1);
     v.setPadding(0, d(5), 0, d(5));
     v.setSingleLine();
     v.setCompoundDrawables(null, new Glyph(title, color, d(22)), null, null);
     v.setCompoundDrawablePadding(d(5));
-    v.setLayoutParams(new LinearLayout.LayoutParams(d(54), -1, 1));
+    v.setLayoutParams(
+        new LinearLayout.LayoutParams(
+            d(Math.min(92, 62 * Math.max(1, getResources().getConfiguration().fontScale))), -1, 1));
   }
 
   void rebuildDock() {
@@ -2895,6 +2936,7 @@ public final class Editor extends Activity {
     if (selected == null) {
       tool("Cut", () -> changeClip("Cut"));
       tool("Layers", this::layers);
+      tool("Studio", studio::menu);
       tool("Text", () -> edit(null));
       tool("Lyrics", this::lyricLines);
       tool("BPM", this::tempo);
@@ -2926,6 +2968,7 @@ public final class Editor extends Activity {
         return;
       }
       tool("Edit", () -> edit(selected));
+      tool("Studio", studio::menu);
       tool("Timing", this::wordTiming);
       tool("Tap sync", this::sync);
       tool("Key", this::keys);
@@ -3368,7 +3411,7 @@ public final class Editor extends Activity {
       if (video) film(c, y, l, r);
       if (!video) {
         c.save();
-        c.clipRect(l, y, r, y + lane);
+        c.clipRect(l + d(chosen ? 8 : 2), y, r - d(chosen ? 8 : 2), y + lane);
         p.setColor(tag.equals("A1") ? -1 : bg);
         p.setTextAlign(Paint.Align.LEFT);
         p.setTextSize(d(12));
@@ -3422,7 +3465,12 @@ public final class Editor extends Activity {
       c.restore();
       p.setColor(mint);
       c.drawText(
-          zoom == 1 ? "1×" : String.format(Locale.US, "%.1f×", zoom), gutter * .5f, d(17), p);
+          zoom >= 100
+              ? Math.round(zoom) + "×"
+              : zoom == 1 ? "1×" : String.format(Locale.US, "%.1f×", zoom),
+          gutter * .5f,
+          d(17),
+          p);
       c.save();
       c.clipRect(0, ruler, getWidth(), getHeight());
       int row = 0;
@@ -3442,7 +3490,7 @@ public final class Editor extends Activity {
           c.save();
           c.clipRect(gutter, ruler, getWidth(), getHeight());
           p.setColor(bg);
-          for (int t : q.taps) c.drawCircle(x(t), y + d(29), d(2), p);
+          for (int t : q.taps) c.drawCircle(x(t), y + d(33), d(2), p);
           for (int t : q.keys.keySet()) {
             c.save();
             c.rotate(45, x(t), y + d(8));
@@ -3494,13 +3542,15 @@ public final class Editor extends Activity {
         c.drawRect(left, y + d(3), right, y + lane - d(3), p);
         p.setStyle(Paint.Style.FILL);
         float label = Math.max(gutter + d(4), left + d(4));
-        if (right - label > d(56)) {
+        p.setTextSize(d(11));
+        float badge = p.measureText((i + 1) + " / " + clips.size()) + d(14);
+        if (Math.min(getWidth(), right) - label > badge + d(6)) {
           p.setColor(0xcf121315);
-          c.drawRoundRect(label, y + d(8), label + d(54), y + d(33), d(6), d(6), p);
+          c.drawRoundRect(label, y + d(8), label + badge, y + d(33), d(6), d(6), p);
           p.setTextAlign(Paint.Align.CENTER);
           p.setColor(-1);
           p.setTextSize(d(11));
-          c.drawText((i + 1) + " / " + clips.size(), label + d(27), y + d(25), p);
+          c.drawText((i + 1) + " / " + clips.size(), label + badge / 2, y + d(25), p);
         }
       }
       c.restore();
@@ -3528,6 +3578,8 @@ public final class Editor extends Activity {
           }
         }
         if (tracks.analyzing) {
+          p.setColor(0xee101817);
+          c.drawRoundRect(getWidth() - d(40), mid - d(17), getWidth(), mid, d(4), d(4), p);
           p.setColor(0xff9ec6be);
           p.setTextSize(d(10));
           p.setTextAlign(Paint.Align.RIGHT);
@@ -3563,7 +3615,9 @@ public final class Editor extends Activity {
       }
       p.setColor(0xffffb58e);
       for (int t : beats.subSet(at(Math.min(gutter, getWidth())), true, at(getWidth()), true)) {
+        p.setColor(0x66ffb58e);
         c.drawRect(x(t) - 1, ruler, x(t) + 1, getHeight(), p);
+        p.setColor(0xffffb58e);
         c.drawCircle(x(t), ruler + d(3), d(3), p);
       }
       c.restore();
@@ -4093,14 +4147,30 @@ public final class Editor extends Activity {
         row.setMinimumHeight(d(54));
         card.addView(row, -1, -2);
         TextView title = panel.label(labels[i], 14, -1);
-        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        boolean stack =
+            getResources().getConfiguration().screenWidthDp
+                < 400 * getResources().getConfiguration().fontScale;
+        if (stack) {
+          row.setOrientation(1);
+          row.setGravity(Gravity.START);
+          title.setPadding(0, 0, 0, d(6));
+        }
+        row.addView(
+            title,
+            stack
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1));
         String selected = choices[i][values[i]];
         TextView value = panel.label(selected, 14, locked ? 0xffafb5bd : mint);
         if (!locked)
           value.setCompoundDrawables(
               null, null, new Glyph(expanded == i ? "Raise" : "Lower", mint, d(18)), null);
         value.setCompoundDrawablePadding(d(8));
-        row.addView(value);
+        row.addView(
+            value,
+            stack
+                ? new LinearLayout.LayoutParams(-1, -2)
+                : new LinearLayout.LayoutParams(0, -2, 1.3f));
         row.setContentDescription(
             labels[i]
                 + ", "

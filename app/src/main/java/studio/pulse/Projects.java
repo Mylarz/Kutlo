@@ -599,7 +599,7 @@ final class Projects extends ScrollView {
     load.setPadding(0, 0, 0, 0);
     load.setCompoundDrawables(new Glyph("Import", mint, e.d(18)), null, null, null);
     load.setCompoundDrawablePadding(e.d(6));
-    e.flex(utility, new View(e));
+
     int count = trash().size();
     TextView trash = e.button(utility, count == 0 ? "Trash" : "Trash · " + count, this::showTrash);
     trash.setTextColor(0xffc7cbd0);
@@ -607,7 +607,9 @@ final class Projects extends ScrollView {
     trash.setCompoundDrawables(new Glyph("Delete", 0xffc7cbd0, e.d(18)), null, null, null);
     trash.setCompoundDrawablePadding(e.d(5));
     for (TextView v : new TextView[] {load, trash}) {
-      v.setTextSize(13);
+      v.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
+      v.setGravity(Gravity.CENTER_VERTICAL | (v == load ? Gravity.START : Gravity.END));
+      v.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 1);
       v.setSingleLine();
       press(v);
     }
@@ -616,10 +618,12 @@ final class Projects extends ScrollView {
     LinearLayout header = e.row();
     list.addView(header, -1, e.d(48));
     TextView heading = text("Projects", 22, -1);
-    header.addView(heading);
+    heading.setSingleLine();
+    heading.setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, 1);
+    e.flex(header, heading);
     TextView counter = text("  " + items.size(), 15, 0xffa4acb5);
     header.addView(counter);
-    e.flex(header, new View(e));
+
     boolean grid = index.getBoolean("grid", true);
     TextView mode =
         e.button(
