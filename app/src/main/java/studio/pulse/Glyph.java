@@ -120,6 +120,7 @@ final class Glyph extends Drawable {
       case "Edit":
         s = "M4 16L16 4Q17.5 2.5 19 4L20 5Q21.5 6.5 20 8L8 20L3 21ZM14 6L18 10";
         break;
+      case "Timing":
       case "Tap sync":
         s = "M3 7V17M7.5 3V21M12 8V16M16.5 6V18M21 10V14";
         break;

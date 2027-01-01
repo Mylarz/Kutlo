@@ -219,6 +219,7 @@ public class Editor extends Activity {
 
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    Art.fonts.put("Anton", Typeface.createFromAsset(getAssets(), "Anton-Regular.ttf"));
     prefs = getSharedPreferences("project", 0);
     root = new LinearLayout(this);
     root.setOrientation(1);
@@ -690,9 +691,9 @@ public class Editor extends Activity {
     paint.setLetterSpacing(q.spacing / 100f);
     paint.setTextSize(w * q.size / 100f);
     float max = 1;
-    for (String line : q.line.split("\n")) max = Math.max(max, paint.measureText(line));
-    paint.setTextSize(paint.getTextSize() * Math.min(1, w * .94f / max));
-    String[] shown = q.at(pos).split("\n");
+    for (String line : q.display(q.line).split("\n")) max = Math.max(max, paint.measureText(line));
+    paint.setTextSize(paint.getTextSize() * Math.min(1, w * q.fit() / max));
+    String[] shown = q.display(q.at(pos)).split("\n");
     float width = 0;
     for (String line : shown) width = Math.max(width, paint.measureText(line));
     float hw = width * p[2] / 200 + d(6),
@@ -718,6 +719,7 @@ public class Editor extends Activity {
         || !ready
         || busy
         || draft != null
+        || timingWave != null
         || selected == null
         || selected.take != null
         || player.isPlaying()
@@ -828,7 +830,11 @@ public class Editor extends Activity {
   void preview(Canvas c) {
     Bitmap source = null;
     ArrayList<Cue> preview = cues;
-    if (draft != null) {
+    if (timingWave != null && timingPreview != null) {
+      preview = new ArrayList<>(cues);
+      preview.remove(selected);
+      preview.addAll(timingPreview);
+    } else if (draft != null) {
       preview = new ArrayList<>(cues);
       if (editing == null) preview.add(draft);
       else preview.set(cues.indexOf(editing), draft);
@@ -914,7 +920,16 @@ public class Editor extends Activity {
 
   void importAsset(int id, Uri u) {
     if (id == 4) {
+      if (draft != null) {
+        if (font(u.toString())) {
+          draft.font = u.toString();
+          rememberFont(u);
+          refreshFont.run();
+        } else toast("Choose a readable TTF or OTF file.");
+        return;
+      }
       if (selected != null && font(u.toString())) {
+        rememberFont(u);
         selected.font = u.toString();
         save();
         update();
@@ -1146,7 +1161,14 @@ public class Editor extends Activity {
                                     q.accent,
                                     q.font,
                                     q.blur,
-                                    q.invert))
+                                    q.invert,
+                                    q.opacity,
+                                    q.fadeIn,
+                                    q.fadeOut,
+                                    q.scaleIn,
+                                    q.scaleOut,
+                                    q.overlap,
+                                    q.upper))
                             .toString())
                     .apply();
                 toast("Style saved");
@@ -1165,6 +1187,13 @@ public class Editor extends Activity {
                 t.font = a.getString(7);
                 t.blur = a.getBoolean(8);
                 t.invert = a.getBoolean(9);
+                t.opacity = a.optInt(10, 100);
+                t.fadeIn = a.optInt(11);
+                t.fadeOut = a.optInt(12);
+                t.scaleIn = a.optInt(13, 100);
+                t.scaleOut = a.optInt(14, 100);
+                t.overlap = a.optInt(15);
+                t.upper = a.optBoolean(16);
                 if (!font(t.font)) t.font = "";
                 q.styleFrom(t);
                 update();
@@ -1401,6 +1430,7 @@ public class Editor extends Activity {
               return;
             }
             projects.activate(id);
+            styleClipboard = null;
             heading.setText(prefs.getString("name", "Kutlo"));
             timeline.zoom = 1;
             timeline.scrollYpx = 0;
@@ -1574,6 +1604,7 @@ public class Editor extends Activity {
   }
 
   void update() {
+    if (timingWave != null) timingWave.invalidate();
     clock.setText(
         String.format(Locale.US, "%02d:%02d.%03d", pos / 60000, pos / 1000 % 60, pos % 1000));
     if (selected != null) cutting = false;
@@ -1860,6 +1891,421 @@ public class Editor extends Activity {
     dialog.show();
   }
 
+  int bounded(JSONArray row, int i, int def, int min, int max) {
+    return Math.max(min, Math.min(max, row.optInt(i, def)));
+  }
+
+  Cue defaultStyle() {
+    try {
+      ArrayList<Cue> defaults = decode(new JSONArray(prefs.getString("preset", "[]")));
+      return defaults.isEmpty() ? null : defaults.get(0);
+    } catch (Exception invalid) {
+      return null;
+    }
+  }
+
+  Runnable refreshFont = () -> {};
+
+  void rememberFont(Uri uri) {
+    String name = uri.getLastPathSegment();
+    try (android.database.Cursor c =
+        getContentResolver().query(uri, new String[] {"_display_name"}, null, null, null)) {
+      if (c != null && c.moveToFirst()) name = c.getString(0);
+    } catch (Exception ignored) {
+    }
+    getSharedPreferences("fontList", 0)
+        .edit()
+        .putString(uri.toString(), name == null ? "Imported font" : name)
+        .apply();
+  }
+
+  TextView option(LinearLayout row, String name, Runnable action) {
+    TextView v = button(row, name, action);
+    v.setPadding(d(3), 0, d(3), 0);
+    v.setMaxLines(1);
+    v.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 2);
+    v.setLayoutParams(new LinearLayout.LayoutParams(0, d(44), 1));
+    return v;
+  }
+
+  void textTools(LinearLayout box, Cue temp, int[] style, Runnable reflect) {
+    SharedPreferences bank = getSharedPreferences("fontList", 0);
+    LinearLayout controls = row();
+    box.addView(controls);
+    TextView face =
+        option(
+            controls,
+            "Font",
+            () -> {
+              List<String> ids = new ArrayList<>(Arrays.asList("", "Anton"));
+              ids.addAll(bank.getAll().keySet());
+              List<String> names = new ArrayList<>();
+              for (String id : ids) names.add(bank.getString(id, id.isEmpty() ? "Default" : id));
+              names.add("+ Import TTF or OTF");
+              new AlertDialog.Builder(this)
+                  .setTitle("Font")
+                  .setItems(
+                      names.toArray(new String[0]),
+                      (dlg, i) -> {
+                        if (i == ids.size()) {
+                          choose(4);
+                          return;
+                        }
+                        if (!font(ids.get(i))) {
+                          toast("Font unavailable. Import it again.");
+                          return;
+                        }
+                        temp.font = ids.get(i);
+                        refreshFont.run();
+                      })
+                  .show();
+            });
+    TextView caps =
+        option(
+            controls,
+            "ABC",
+            () -> {
+              temp.upper = !temp.upper;
+              refreshFont.run();
+            });
+    LinearLayout details = new LinearLayout(this);
+    details.setOrientation(1);
+    details.setVisibility(View.GONE);
+    option(
+        controls,
+        "Motion",
+        () ->
+            details.setVisibility(details.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    refreshFont =
+        () -> {
+          face.setText(
+              bank.getString(
+                  temp.font,
+                  temp.font.isEmpty() ? "Font" : temp.font.equals("Anton") ? "Anton" : "Custom"));
+          face.setTypeface(Art.fonts.getOrDefault(temp.font, Art.normal));
+          caps.setText(temp.upper ? "ABC ✓" : "Aa");
+          caps.setTextColor(temp.upper ? mint : -1);
+          overlay.invalidate();
+        };
+    refreshFont.run();
+    Runnable sliders =
+        () -> {
+          details.removeAllViews();
+          slider(details, "Fade in", temp.fadeIn, 0, 200, 10, n -> temp.fadeIn = n);
+          slider(details, "Fade out", temp.fadeOut, 0, 200, 10, n -> temp.fadeOut = n);
+          slider(details, "Start scale", temp.scaleIn, 10, 200, 1, n -> temp.scaleIn = n);
+          slider(details, "End scale", temp.scaleOut, 10, 200, 1, n -> temp.scaleOut = n);
+          slider(details, "Overlap", temp.overlap, 0, 100, 10, n -> temp.overlap = n);
+        };
+    sliders.run();
+    LinearLayout opacity = new LinearLayout(this);
+    opacity.setOrientation(1);
+    box.addView(opacity);
+    Runnable alpha =
+        () -> {
+          opacity.removeAllViews();
+          slider(opacity, "Fill opacity", temp.opacity, 0, 100, 1, n -> temp.opacity = n);
+        };
+    alpha.run();
+    box.addView(details);
+    LinearLayout defaults = row();
+    box.addView(defaults);
+    TextView saveAs =
+        option(
+            defaults,
+            "Save this as preset",
+            () -> {
+              Cue copy = new Cue("", 0, 1);
+              copy.preset(temp);
+              copy.style = style[0];
+              prefs
+                  .edit()
+                  .putString("preset", encode(Collections.singletonList(copy)).toString())
+                  .apply();
+              toast("Saved for new text in this project");
+            });
+    saveAs.setTextColor(mint);
+    option(
+        defaults,
+        "Presets",
+        () -> {
+          Cue saved = defaultStyle();
+          String[] options =
+              saved == null
+                  ? new String[] {"Anton • Difference", "Plain text"}
+                  : new String[] {
+                    "Anton • Difference", "Plain text", "Project preset", "Clear project preset"
+                  };
+          new AlertDialog.Builder(this)
+              .setTitle("Text presets")
+              .setItems(
+                  options,
+                  (dialog, i) -> {
+                    if (i == 3) {
+                      prefs.edit().remove("preset").apply();
+                      toast("Project preset cleared");
+                      return;
+                    }
+                    Cue src = i == 0 ? Cue.anton() : i == 1 ? new Cue("", 0, 1) : saved;
+                    if (editing == null) temp.preset(src);
+                    else temp.styleFrom(src);
+                    style[0] = src.style;
+                    sliders.run();
+                    alpha.run();
+                    refreshFont.run();
+                    reflect.run();
+                  })
+              .show();
+        });
+  }
+
+  void slider(
+      LinearLayout box,
+      String title,
+      int val,
+      int min,
+      int max,
+      int unit,
+      java.util.function.IntConsumer setter) {
+    LinearLayout r = row();
+    box.addView(r, -1, d(42));
+    TextView label = projects.text(title, 13, -1), value = projects.text("", 13, mint);
+    r.addView(label, d(88), -2);
+    SeekBar bar = new SeekBar(this);
+    bar.setContentDescription(title);
+    bar.setMax(max - min);
+    bar.setProgress(val / unit - min);
+    flex(r, bar);
+    r.addView(value, d(62), -2);
+    value.setGravity(Gravity.END);
+    String suffix = unit == 1 ? "%" : " ms";
+    value.setText(val + suffix);
+    bar.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onProgressChanged(SeekBar s, int n, boolean user) {
+            int v = (n + min) * unit;
+            setter.accept(v);
+            value.setText(v + suffix);
+            overlay.invalidate();
+          }
+
+          public void onStartTrackingTouch(SeekBar s) {}
+
+          public void onStopTrackingTouch(SeekBar s) {}
+        });
+  }
+
+  void wordTiming() {
+    pause();
+    Cue target = selected;
+    ToolPanel panel = new ToolPanel(this).setTitle("Word timing");
+    LinearLayout box = panel.column();
+    String[] words = target.words();
+    CheckBox split = new CheckBox(this);
+    split.setText("Time each word separately");
+    if (words.length > 1) box.addView(split);
+    TextView info = panel.label("", 16, mint);
+    info.setSingleLine();
+    info.setGravity(17);
+    box.addView(info, -1, d(36));
+    ArrayList<Cue> done = new ArrayList<>();
+    int[] anchor = {-1};
+    View wave =
+        new View(this) {
+          Paint p = new Paint(3);
+          float down;
+          int origin;
+
+          protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight(), step = Math.max(1, d(2)), span = 2400;
+            c.drawColor(bg);
+            if (anchor[0] >= 0) {
+              p.setColor(0x334bf5c4);
+              c.drawRect(w * .5f + (anchor[0] - pos) * (float) w / span, 0, w * .5f, h, p);
+            }
+            p.setColor(0xff9aacc1);
+            for (int x = 0; x < w; x += step) {
+              int a = pos - span / 2 + span * x / w;
+              float amp =
+                  Math.max(1, tracks.peak(Math.max(0, a), a + span * step / w + 1) * h * .48f);
+              c.drawRect(x, h * .5f - amp, x + step - 1, h * .5f + amp, p);
+            }
+            p.setColor(mint);
+            c.drawRect(w * .5f - d(1), 0, w * .5f + d(1), h, p);
+            if (isAttachedToWindow() && (player.isPlaying() || tracks.analyzing))
+              postInvalidateDelayed(32);
+          }
+
+          public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == 0) {
+              pause();
+              down = event.getX();
+              origin = pos;
+              getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if (event.getActionMasked() == 2) {
+              seek(origin + Math.round((down - event.getX()) * 2400 / Math.max(1, getWidth())));
+              invalidate();
+            }
+            return true;
+          }
+        };
+    wave.setContentDescription("Drag waveform to seek");
+    box.addView(wave, -1, d(68));
+    LinearLayout adjust = row();
+    box.addView(adjust);
+    for (int delta : new int[] {-100, -10, 10, 100})
+      option(
+          adjust,
+          (delta > 0 ? "+" : "") + delta + " ms",
+          () -> {
+            pause();
+            seek(pos + delta);
+            wave.invalidate();
+          });
+    LinearLayout actions = row();
+    box.addView(actions);
+    TextView back = option(actions, "Reset", () -> {}),
+        mark = option(actions, "Set start", () -> {});
+    accent(mark);
+    Runnable refresh =
+        () -> {
+          int i = done.size();
+          info.setText(
+              split.isChecked()
+                  ? (i + 1) + " / " + words.length + "    " + target.display(words[i])
+                  : target.display(target.line));
+          mark.setText(anchor[0] < 0 ? "Set start" : "Set end");
+          split.setEnabled(anchor[0] < 0 && i == 0);
+          back.setText(anchor[0] >= 0 ? "Reset start" : i > 0 ? "Previous" : "Cancel");
+          timingPreview = null;
+          if (i > 0 || anchor[0] >= 0) {
+            timingPreview = new ArrayList<>(done);
+            if (anchor[0] >= 0) {
+              Cue ghost = new Cue(split.isChecked() ? words[i] : target.line, anchor[0], out);
+              ghost.preset(target);
+              ghost.parent = target.parent;
+              ghost.previewStyle = true;
+              ghost.style = 0;
+              timingPreview.add(ghost);
+            }
+          }
+          overlay.invalidate();
+          wave.invalidate();
+        };
+    split.setOnCheckedChangeListener((v, on) -> refresh.run());
+    back.setOnClickListener(
+        v -> {
+          pause();
+          if (anchor[0] >= 0) anchor[0] = -1;
+          else if (!done.isEmpty()) {
+            anchor[0] = done.remove(done.size() - 1).start;
+            seek(anchor[0]);
+          } else {
+            panel.dismiss();
+            return;
+          }
+          refresh.run();
+        });
+    mark.setOnClickListener(
+        v -> {
+          int now = player.isPlaying() ? position() : pos;
+          pause();
+          seek(now);
+          if (anchor[0] < 0) {
+            if (now < in
+                || now >= out
+                || !done.isEmpty() && now <= done.get(done.size() - 1).start) {
+              toast("Choose a later start inside the trim.");
+              return;
+            }
+            anchor[0] = now;
+            refresh.run();
+            return;
+          }
+          int stop = now == duration - 1 ? duration : now;
+          if (stop <= anchor[0] || stop > out) {
+            toast("Move past the start and stay within the trim.");
+            return;
+          }
+          if (split.isChecked()) {
+            Cue part = new Cue(words[done.size()], anchor[0], stop);
+            part.preset(target);
+            part.parent = target.parent;
+            part.style = target.style == 1 ? 0 : target.style;
+            if (target.highlights.contains(done.size())) part.highlights.add(0);
+            done.add(part);
+            if (done.size() < words.length) {
+              anchor[0] = -1;
+              refresh.run();
+              return;
+            }
+            int index = cues.indexOf(target);
+            cues.remove(index);
+            cues.addAll(index, done);
+            selected = done.get(0);
+          } else {
+            try {
+              target.retime(anchor[0], stop);
+            } catch (IllegalArgumentException ex) {
+              toast(ex.getMessage());
+              return;
+            }
+          }
+          panel.dismiss();
+          tail = false;
+          seek(selected.start);
+          save();
+        });
+    refresh.run();
+    if (words.length > 1) {
+      TextView auto =
+          button(
+              box,
+              target.timed() ? "Split using synced words" : "Auto time from audio peaks",
+              () -> {
+                if (!done.isEmpty() || anchor[0] >= 0) {
+                  toast("Reset manual points first.");
+                  return;
+                }
+                try {
+                  ArrayList<Cue> parts = target.wordLayers(tracks.energy);
+                  int index = cues.indexOf(target);
+                  cues.remove(index);
+                  cues.addAll(index, parts);
+                  selected = parts.get(0);
+                  panel.dismiss();
+                  tail = false;
+                  seek(selected.start);
+                  save();
+                } catch (IllegalArgumentException ex) {
+                  toast(ex.getMessage());
+                }
+              });
+      auto.setTextColor(mint);
+    }
+    TextView note =
+        panel.label(
+            "Drag the waveform or play to the next point. Set start, then set end. Each word"
+                + " becomes a separate layer with the same style. Word mode replaces keyframes and"
+                + " tap timings. Auto uses the selected range and preset overlap. Audio peaks give"
+                + " approximate starts.",
+            13,
+            0xffb1b5bc);
+    box.addView(note);
+    panel.closed =
+        () -> {
+          pause();
+          timingWave = null;
+          timingPreview = null;
+          overlay.invalidate();
+        };
+    timingWave = wave;
+    panel.setView(box).show();
+  }
+
+  ArrayList<Cue> timingPreview;
+  View timingWave;
   Cue draft, editing;
 
   void edit(Cue old) {
@@ -1874,10 +2320,15 @@ public class Editor extends Activity {
             ? old
             : new Cue(
                 "", Math.min(pos, Math.max(0, duration - 500)), Math.min(duration, pos + 3000));
+    if (old == null) {
+      Cue def = defaultStyle();
+      if (def != null) q.preset(def);
+    }
     editing = old;
     draft = new Cue(q.line, q.start, q.end);
     Cue temp = draft;
-    temp.animation = 0;
+    temp.styleFrom(q);
+    temp.previewStyle = true;
     temp.parent = q.parent;
     temp.highlights.addAll(q.highlights);
     temp.accent = q.accent;
@@ -1929,7 +2380,12 @@ public class Editor extends Activity {
                 q.highlights.clear();
               }
               q.line = s;
+              q.styleFrom(temp);
               q.style = style[0];
+              if (old == null) {
+                q.x = q.x2 = temp.x;
+                q.y = q.y2 = temp.y;
+              }
               q.size = temp.size;
               q.color = temp.color;
               q.invert = temp.invert;
@@ -1961,7 +2417,7 @@ public class Editor extends Activity {
         });
     LinearLayout styles = row();
     box.addView(styles, -1, d(52));
-    String[] names = {"Solid", "Words", "Glow", "Invert"};
+    String[] names = {"Solid", "Words", "Glow", "Difference"};
     Runnable reflect =
         () -> {
           for (int i = 0; i < styles.getChildCount(); i++) {
@@ -2048,6 +2504,16 @@ public class Editor extends Activity {
             reflect.run();
           });
     }
+    textTools(
+        box,
+        temp,
+        style,
+        () -> {
+          size.setProgress(temp.size - 3);
+          amount.setText("" + temp.size);
+          palette.invalidate();
+          reflect.run();
+        });
     if (q.motion || !q.keys.isEmpty()) {
       CheckBox still = new CheckBox(this);
       still.setText("Clear motion and keyframes");
@@ -2063,6 +2529,7 @@ public class Editor extends Activity {
     dialog.setOnDismissListener(
         a -> {
           draft = editing = null;
+          refreshFont = () -> {};
           if (ready && !isDestroyed()) {
             seek(saved[0] ? q.start : previous);
           }
@@ -2137,6 +2604,7 @@ public class Editor extends Activity {
         return;
       }
       tool("Edit", () -> edit(selected));
+      tool("Timing", this::wordTiming);
       tool("Tap sync", this::sync);
       tool("Key", this::keys);
       tool("Effects", this::effects);
@@ -2226,7 +2694,7 @@ public class Editor extends Activity {
         d(52));
     CheckBox style = new CheckBox(this);
     style.setText("Use copied caption style");
-    style.setChecked(styleClipboard != null);
+    style.setChecked(styleClipboard != null && defaultStyle() == null);
     if (styleClipboard != null) box.addView(style);
     int count = beats.subSet(start, true, out, false).size();
     TextView hint =
@@ -2256,13 +2724,18 @@ public class Editor extends Activity {
                             tracks.music.uri == null ? 0 : tracks.music.start,
                             in,
                             out,
-                            style.isChecked() ? styleClipboard : null)
+                            style.isChecked() ? styleClipboard : defaultStyle())
                         : Cue.lines(
                             text.getText().toString(),
                             start,
                             out,
                             mode[0] == 1 ? beats : null,
-                            style.isChecked() ? styleClipboard : null);
+                            style.isChecked() ? styleClipboard : defaultStyle());
+                for (int j = 0; j + 1 < lines.size(); j++) {
+                  Cue line = lines.get(j);
+                  if (line.end == lines.get(j + 1).start)
+                    line.end += Math.min(out - line.end, line.overlap);
+                }
                 if (mode[0] == 3)
                   for (Cue line : lines)
                     if (!line.alignAudio(tracks.energy))
@@ -2882,6 +3355,7 @@ public class Editor extends Activity {
     Cue q =
         new Cue(
             src.line, a, (int) Math.min(a >= out ? duration : out, (long) a + src.end - src.start));
+    q.styleFrom(src);
     q.animation = src.animation;
     q.highlights.addAll(src.highlights);
     q.parent = src.parent;
@@ -3039,8 +3513,13 @@ public class Editor extends Activity {
 
   void save() {
     if (!ready) return;
+    JSONArray arr = encode(cues);
+    saveSnapshot(arr);
+  }
+
+  JSONArray encode(List<Cue> items) {
     JSONArray arr = new JSONArray();
-    for (Cue q : cues) {
+    for (Cue q : items) {
       JSONArray taps = new JSONArray();
       for (int t : q.taps) taps.put(t);
       arr.put(
@@ -3070,8 +3549,19 @@ public class Editor extends Activity {
                   q.accent,
                   new JSONArray(q.highlights),
                   cues.indexOf(q.parent),
-                  q.group)));
+                  q.group,
+                  q.opacity,
+                  q.fadeIn,
+                  q.fadeOut,
+                  q.scaleIn,
+                  q.scaleOut,
+                  q.overlap,
+                  q.upper)));
     }
+    return arr;
+  }
+
+  void saveSnapshot(JSONArray arr) {
     String state =
         new JSONArray(Arrays.asList(in, out, arr.toString(), beatString(), clips.save()))
             .toString();
@@ -3124,6 +3614,13 @@ public class Editor extends Activity {
       q.glow = z.optInt(18, 23);
       q.spacing = z.optInt(19, 0);
       q.group = z.optBoolean(24);
+      q.opacity = bounded(z, 25, 100, 0, 100);
+      q.fadeIn = bounded(z, 26, 0, 0, 2000);
+      q.fadeOut = bounded(z, 27, 0, 0, 2000);
+      q.scaleIn = bounded(z, 28, 100, 10, 200);
+      q.scaleOut = bounded(z, 29, 100, 10, 200);
+      q.overlap = bounded(z, 30, 0, 0, 1000);
+      q.upper = z.optBoolean(31);
       q.animation = z.optInt(20, 0);
       q.accent = z.optInt(21, 0xffffc38e);
       JSONArray colors = z.optJSONArray(22);

@@ -24,14 +24,14 @@ class Art {
     Paint p = new Paint(3);
     p.setTextAlign(Paint.Align.CENTER);
     for (Cue q : cues) {
-      String s = q.at(t);
+      String s = q.display(q.at(t));
       if (s.isEmpty()) continue;
       p.setTypeface(fonts.getOrDefault(q.font, normal));
       p.setLetterSpacing(q.spacing / 100f);
       p.setTextSize(w * q.size / 100f);
       float max = 1;
-      for (String l : q.line.split("\n")) max = Math.max(max, p.measureText(l));
-      p.setTextSize(p.getTextSize() * Math.min(1, w * .94f / max));
+      for (String l : q.display(q.line).split("\n")) max = Math.max(max, p.measureText(l));
+      p.setTextSize(p.getTextSize() * Math.min(1, w * q.fit() / max));
       String[] lines = s.split("\n");
       float step = p.getTextSize() * 1.04f;
       p.setColor(q.color);
@@ -71,7 +71,8 @@ class Art {
         for (String l : lines) {
           if ((q.animation == 0 && q.highlights.isEmpty()) || q.take != null) {
             c.drawText(l, x, y, p);
-            if (i == 0 && q.style == 2) c.drawText(l, x, y, p);
+            if (i == 0 && q.style == 2 && !q.invert && q.opacity == 100 && !q.animated())
+              c.drawText(l, x, y, p);
           } else {
             float left = x - p.measureText(l) / 2;
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\S+").matcher(l);

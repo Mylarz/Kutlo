@@ -1,6 +1,16 @@
-# Kutlo Beta 0.12 for Android 10+
+# Kutlo Beta 0.13 for Android 10+
 
-Install over 0.10.1 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.12 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.13 lyric tools
+
+Open Text or Edit, then Presets → Anton • Difference. Use Save this as preset to set the default for new text and pasted lyrics in this project. The default keeps the style and starting position without copying text, timings or keyframes. Clear it from Presets. Existing captions stay unchanged.
+
+Anton uses uppercase, 70% fill opacity, 150 ms in, 180 ms out, continuous 90–110% scale and 100 ms overlap. Motion adjusts the fades, scales and overlap. Short words compress both fades proportionally. Overlap applies to adjacent pasted lines and automatic word splits. Manually placed boundaries stay exact.
+
+Tap the font name to import a TTF or OTF from Files. Keep imported files accessible on this device. Anton is bundled under the SIL Open Font License in app/src/main/assets/OFL.txt.
+
+Select a caption → Timing. Tap Set start, drag the waveform or play ahead, then tap Set end. Fine adjust by 10 or 100 ms. Whole-caption timing stretches saved word times and keyframes proportionally. Enable Time each word separately to mark each pair of boundaries. The last end commits the batch. Back discards an unfinished pass. Automatic splitting uses recorded taps or estimates from peaks within the caption span. Word splitting replaces layer keyframes and tap timings with separate styled captions. Undo restores the original.
 
 ## 0.12 timeline editing
 
@@ -49,7 +59,7 @@ Select a caption and open More to copy a style. Paste it onto another caption or
 
 Open a short local video. Drag across the timeline to scrub. Pinch to zoom around the fixed playhead. Drag up or down to find other layers. Select Trim for video or More for captions to set in and out points. Select Main video in Layers to trim the whole export. Tap the time display to jump to the trim start.
 
-Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Words (even intervals), or Glow. Switch Invert on to fill the letters with inverted footage. The text panel previews the complete phrase while editing. Drag directly on the preview to position the selected layer. Under More, choose Start position and drag, then End position and drag. The bottom tools change with your selected layer. Layers lists all captions, including overlapping ones.
+Add text at the playhead. The initial layer lasts up to three seconds. Choose Solid, Words (even intervals), or Glow. Switch Difference on to fill the letters with inverted footage. The text panel previews the complete phrase while editing. Drag directly on the preview to position the selected layer. Under More, choose Start position and drag, then End position and drag. The bottom tools change with your selected layer. Layers lists all captions, including overlapping ones.
 
 Kutlo stores each project separately on this device. Choose New project to import a clip. Tap the project title to return home. Use the three dots to rename or duplicate a project. The beta uses studio.kutlo.beta. Keep the existing app installed for access to its projects. The two apps do not share private drafts. Keep the original file available. Export writes H.264 MP4 to Movies/Kutlo with no watermark. Export converts other supported audio to AAC. Resolution depends on the source aspect ratio and size. Lower frame rate footage repeats frames at 60 fps. Keep the app open. Frame extraction is CPU intensive and intended for short clips. Hardware codec support varies. Device playback and export remain untested.
 

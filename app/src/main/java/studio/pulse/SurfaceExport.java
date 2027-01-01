@@ -255,6 +255,7 @@ final class SurfaceExport implements AutoCloseable {
       glBindTexture(GL_TEXTURE_2D, textures[1]);
       if (cached != q
           || !text.equals(cachedText)
+          || q.animated()
           || q.animation != 0
           || q.parent != null
           || q.motion

@@ -307,6 +307,44 @@ class Timing {
       throw new AssertionError();
     } catch (IllegalArgumentException expected) {
     }
+    Cue anton = Cue.anton();
+    Cue lyricSample = new Cue("one two three", 100, 1100);
+    lyricSample.preset(anton);
+    assert lyricSample.display(lyricSample.line).equals("ONE TWO THREE")
+        && lyricSample.font.equals("Anton")
+        && lyricSample.invert;
+    assert lyricSample.pose(100)[4] == 0 && lyricSample.pose(100)[2] == 90;
+    assert Math.abs(lyricSample.pose(175)[4] - 35) < .01;
+    assert lyricSample.pose(600)[4] == 70 && lyricSample.pose(600)[2] == 100;
+    assert Math.abs(lyricSample.pose(1010)[4] - 35) < .01 && lyricSample.pose(1010)[2] > 108;
+    assert lyricSample.pose(1100)[4] == 0 && lyricSample.pose(1100)[2] == 110;
+    lyricSample.taps = new int[] {100, 400, 850};
+    lyricSample.keys.put(600, new float[] {.5f, .5f, 120, 0, 50});
+    assert lyricSample.pose(600)[4] == 35;
+    java.util.ArrayList<Cue> parts = lyricSample.wordLayers(null);
+    assert parts.size() == 3
+        && parts.get(0).end == 500
+        && parts.get(1).start == 400
+        && parts.get(2).end == 1100;
+    assert parts.get(0).opacity == 70 && parts.get(0).upper;
+    lyricSample.retime(2000, 4000);
+    assert lyricSample.start == 2000
+        && lyricSample.end == 4000
+        && lyricSample.taps[1] == 2600
+        && lyricSample.keys.containsKey(3000);
+    lyricSample.retime(0, 80);
+    assert lyricSample.timed() && Math.abs(lyricSample.pose(36)[4] - 35) < 6;
+    Cue peaksTest = new Cue("a b", 0, 1000);
+    peaksTest.preset(anton);
+    float[] synthetic = new float[101];
+    synthetic[2] = 1;
+    synthetic[51] = 1;
+    java.util.List<Cue> timedParts = peaksTest.wordLayers(synthetic);
+    assert timedParts.get(0).start == 20
+        && timedParts.get(0).end == 610
+        && timedParts.get(1).start == 510;
+    assert peaksTest.taps.length == 0;
+    System.out.println("Preset, fade, growth, word split and retiming tests passed");
     Clips original = Clips.read(10000, "", new java.util.TreeSet<>());
     Clips split = original.split(2000).split(5000);
     assert !split.changed && split.size() == 3 && split.index(1999) == 0 && split.index(2000) == 1;

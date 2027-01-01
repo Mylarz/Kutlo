@@ -55,7 +55,7 @@ for mode,want in [(0,(30,45,60)),(1,(100,80,40)),(2,(225,210,195))]:
 glUniform4f(u('grade'),0,0,0,0)
 glActiveTexture(GL_TEXTURE1)
 glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA)
-for alpha in [0,64,127,255]:
+for alpha in [0,64,127,166,179,191,255]:
  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,bytes([0,0,0,alpha]))
  glDisable(GL_BLEND)
  glUniform1i(u('mode'),0);glDrawArrays(GL_TRIANGLE_STRIP,0,4)

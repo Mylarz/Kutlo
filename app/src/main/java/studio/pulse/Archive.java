@@ -119,7 +119,7 @@ final class Archive {
           || z.getInt(2) <= z.getInt(1)
           || z.getInt(5) < 1
           || z.getInt(5) > 200) throw new IOException();
-      z.put(16, "");
+      if (!"Anton".equals(z.optString(16))) z.put(16, "");
       for (int k : new int[] {6, 7, 8, 9, 14, 15})
         if (Math.abs(z.getDouble(k)) > 10) throw new IOException();
       for (int k : new int[] {3, 18, 19, 20})
@@ -140,6 +140,7 @@ final class Archive {
     doc.put("kutlo", 1);
     for (String key : VALUES) if (p.contains(key)) doc.put(key, p.getInt(key, 0));
     doc.put("width", p.getFloat("width", .42f));
+    doc.put("preset", layers(p.getString("preset", "[]")));
     doc.put("layers", layers(p.getString("layers", "[]")));
     for (String k :
         new String[] {"name", "bpm", "beats", "cuts", "clips", "gradeStack", "fxLayers"})
@@ -181,6 +182,7 @@ final class Archive {
       JSONArray checked = layers(doc.getJSONArray("layers").toString());
       // Font paths were removed above, so validation never opens an external resource.
       e.decode(checked);
+      prefs.putString("preset", layers(doc.optString("preset", "[]")).toString());
       prefs.putString("layers", checked.toString());
       for (String key : VALUES)
         if (doc.has(key)) {

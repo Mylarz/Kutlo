@@ -8,8 +8,78 @@ class Cue {
   boolean blur, invert;
   String font = "";
   float a = 0, b = 1;
+  int opacity = 100, fadeIn, fadeOut, scaleIn = 100, scaleOut = 100, overlap;
+  boolean upper, previewStyle;
+
+  static Cue anton() {
+    Cue q = new Cue("", 0, 1);
+    q.font = "Anton";
+    q.upper = q.invert = true;
+    q.size = 22;
+    q.y = q.y2 = .5f;
+    q.opacity = 70;
+    q.fadeIn = 150;
+    q.fadeOut = 180;
+    q.scaleIn = 90;
+    q.scaleOut = 110;
+    q.overlap = 100;
+    return q;
+  }
+
+  String display(String s) {
+    return upper ? s.toUpperCase(java.util.Locale.ROOT) : s;
+  }
+
+  void preset(Cue src) {
+    styleFrom(src);
+    x = x2 = src.x;
+    y = y2 = src.y;
+  }
+
+  float fit() {
+    return .94f * 100 / Math.max(100, Math.max(scaleIn, scaleOut));
+  }
+
+  boolean animated() {
+    return fadeIn != 0 || fadeOut != 0 || scaleIn != scaleOut;
+  }
+
+  void retime(int first, int last) {
+    if (first < 0 || last <= first)
+      throw new IllegalArgumentException("Place the end after the start.");
+    int len = last - first;
+    if (len < Math.max(taps.length, keys.size()))
+      throw new IllegalArgumentException("Leave room for timing points.");
+    java.util.function.IntUnaryOperator remap =
+        t -> first + Math.round((t - start) * (float) len / Math.max(1, end - start));
+    int prev = first - 1;
+    for (int i = 0; i < taps.length; i++) {
+      taps[i] = Math.max(prev + 1, Math.min(last - (taps.length - i), remap.applyAsInt(taps[i])));
+      prev = taps[i];
+    }
+    java.util.TreeMap<Integer, float[]> moved = new java.util.TreeMap<>();
+    prev = first - 1;
+    for (java.util.Map.Entry<Integer, float[]> k : keys.entrySet()) {
+      prev =
+          Math.max(
+              prev + 1,
+              Math.min(last - (keys.size() - moved.size()), remap.applyAsInt(k.getKey())));
+      moved.put(prev, k.getValue());
+    }
+    keys.clear();
+    keys.putAll(moved);
+    start = first;
+    end = last;
+  }
 
   void styleFrom(Cue src) {
+    opacity = src.opacity;
+    fadeIn = src.fadeIn;
+    fadeOut = src.fadeOut;
+    scaleIn = src.scaleIn;
+    scaleOut = src.scaleOut;
+    upper = src.upper;
+    overlap = src.overlap;
     animation = src.animation;
     accent = src.accent;
     size = src.size;
@@ -53,7 +123,7 @@ class Cue {
       if (boundaries[i + 1] - boundaries[i] < 100)
         throw new IllegalArgumentException("Keep at least 0.1 seconds between caption boundaries.");
       Cue q = new Cue(words.get(i), boundaries[i], boundaries[i + 1]);
-      if (template != null) q.styleFrom(template);
+      if (template != null) q.preset(template);
       result.add(q);
     }
     return result;
@@ -97,13 +167,33 @@ class Cue {
       int stop = next == null ? Math.min(end, row.getKey() + 4000) : Math.min(end, next);
       if (row.getValue().isEmpty() || stop <= start) continue;
       Cue q = new Cue(row.getValue(), start, stop);
-      if (template != null) q.styleFrom(template);
+      if (template != null) q.preset(template);
       list.add(q);
     }
     if (list.isEmpty())
       throw new IllegalArgumentException(
           "Paste timestamped lines like [00:01.25] Text inside the trim.");
     return list;
+  }
+
+  java.util.ArrayList<Cue> wordLayers(float[] bins) {
+    Cue analysis = new Cue(line, start, end);
+    String[] tokens = words();
+    if (timed()) analysis.taps = taps;
+    else if (!analysis.alignAudio(bins))
+      throw new IllegalArgumentException("Wait for the waveform or use Set start and Set end.");
+    java.util.ArrayList<Cue> parts = new java.util.ArrayList<>();
+    for (int i = 0; i < tokens.length; i++) {
+      int stop =
+          i + 1 < tokens.length ? (int) Math.min(end, (long) analysis.taps[i + 1] + overlap) : end;
+      Cue part = new Cue(tokens[i], analysis.taps[i], stop);
+      part.preset(this);
+      part.parent = parent;
+      part.style = style == 1 ? 0 : style;
+      if (highlights.contains(i)) part.highlights.add(0);
+      parts.add(part);
+    }
+    return parts;
   }
 
   boolean alignAudio(float[] bins) {
@@ -173,6 +263,17 @@ class Cue {
 
   private float[] pose(int t, int depth, float aspect) {
     float[] value = local(t);
+    if (!group) {
+      float duration = Math.max(1, end - start), age = Math.max(0, Math.min(duration, t - start));
+      float speed = Math.max(1, (fadeIn + fadeOut) / duration);
+      float alpha = 1;
+      if (take == null && !previewStyle) {
+        if (fadeIn > 0) alpha = Math.min(alpha, age * speed / fadeIn);
+        if (fadeOut > 0) alpha = Math.min(alpha, (duration - age) * speed / fadeOut);
+      }
+      value[2] *= (scaleIn + (scaleOut - scaleIn) * age / duration) / 100f;
+      value[4] *= opacity * alpha / 100f;
+    }
     if (parent != null && depth < 16) {
       float[] p = parent.pose(t, depth + 1, aspect);
       double angle = Math.toRadians(p[3]),
