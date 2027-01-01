@@ -1,6 +1,16 @@
-# Kutlo Beta 0.11 for Android 10+
+# Kutlo Beta 0.12 for Android 10+
 
 Install over 0.10.1 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.12 timeline editing
+
+Tap Split at each end of an unwanted shot. Tap the middle section on V1 and tap Delete. V1 also offers Copy, Left, Right and Merge. Merge reconnects contiguous source sections. Use Undo to restore removed footage. Tap Done to return to the main tools.
+
+Set BPM or add manual beats, tap a V1 section and choose Beat cut to split it at the markers. Each piece needs at least 50 ms. Undo reverses the batch together.
+
+Video and original sound move together. Imported music, lyrics, overlays and beats keep their timeline times. Shortening the video also shortens the available export range. Edits save with the project. Open edited projects with 0.12 or later.
+
+Waveforms appear as audio decodes and show more detail at higher zoom. Peak resolution is 2 ms for tracks up to one hour. Completed waveforms share a 16 MiB in-memory cache. Wait for analysis to finish before using Detect.
 
 ## 0.11 audio and export
 
@@ -67,7 +77,7 @@ Keep Kutlo open. The timer starts immediately. Preparation shows the current tas
 
 ## Join clips
 
-Select Join clips on the project screen. Choose multiple files, use the arrows to reorder them and remove unwanted clips before joining. Clips need matching codec configuration, dimensions and rotation. Use matching AAC tracks or silent clips throughout. Kutlo copies the streams into a single new MP4 in app storage. Budget space for the sum of the file sizes. The sources stay unchanged. Cuts appear on V1. Changing clip order after joining requires a new join.
+Select Join clips on the project screen. Choose multiple files, use the arrows to reorder them and remove unwanted clips before joining. Clips need matching codec configuration, dimensions and rotation. Use matching AAC tracks or silent clips throughout. Kutlo copies the streams into a single new MP4 in app storage. Budget space for the sum of the file sizes. The sources stay unchanged. Cuts appear on V1. Use Left or Right to rearrange joined sections.
 
 ## Markers and caption keyframes
 
@@ -112,7 +122,7 @@ Use JDK 17, Gradle 8.9, Android SDK 35 and Build Tools 35.0.0. Set ANDROID_HOME 
 
 Run the model tests from this folder with a JDK.
 
-    javac -d out app/src/main/java/studio/pulse/Cue.java app/src/main/java/studio/pulse/TrackTime.java tests/Timing.java
+    javac -d out app/src/main/java/studio/pulse/Cue.java app/src/main/java/studio/pulse/TrackTime.java app/src/main/java/studio/pulse/Clips.java tests/Timing.java
     java -ea -cp out studio.pulse.Timing
 
 Run python tests/contrast.py to check the main text and timeline palette against the contrast thresholds.

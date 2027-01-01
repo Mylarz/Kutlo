@@ -90,12 +90,13 @@ class Encoder {
         if (music.uri != null && sourceTrack < 0) throw new IOException("Soundtrack unavailable");
         MediaFormat sourceFormat = sourceTrack < 0 ? null : audio.getTrackFormat(sourceTrack);
         if (sourceFormat != null
-            && !TrackTime.copyAudio(
-                sourceFormat.getString("mime"),
-                sourceFormat.getInteger(MediaFormat.KEY_IS_ADTS, 0) != 0,
-                music.uri != null,
-                e.tracks.base,
-                e.tracks.song)) {
+            && (music.uri == null && e.clips.changed
+                || !TrackTime.copyAudio(
+                    sourceFormat.getString("mime"),
+                    sourceFormat.getInteger(MediaFormat.KEY_IS_ADTS, 0) != 0,
+                    music.uri != null,
+                    e.tracks.base,
+                    e.tracks.song))) {
           audio.release();
           audio = new MediaExtractor();
           progress.report("Preparing AAC audio…", 0, 0);
@@ -165,7 +166,7 @@ class Encoder {
             } else {
               if (fast) gpu.draw(t, pts);
               else {
-                Bitmap b = frames.get(t);
+                Bitmap b = frames.get(e.clips.mapUs(t));
                 if (b == null) throw new IOException("Missing frame at " + t / 1000 + " ms");
                 if (e.grade.active((int) (t / 1000))) e.grade.draw(c, b, (int) (t / 1000));
                 else c.drawBitmap(b, null, rect, paint);

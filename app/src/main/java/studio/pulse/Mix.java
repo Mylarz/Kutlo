@@ -68,7 +68,7 @@ final class Mix {
     final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     MediaCodec decoder;
     boolean sent, done;
-    int rate, channels, bytes;
+    int rate, channels, bytes, durationMs;
     boolean raw, floating;
     ByteBuffer scratch, pcm;
 
@@ -127,6 +127,9 @@ final class Mix {
         MediaFormat f = x.getTrackFormat(i);
         String type = f.getString("mime");
         if (!type.startsWith("audio/")) continue;
+        durationMs =
+            (int)
+                Math.min(Integer.MAX_VALUE, (f.getLong(MediaFormat.KEY_DURATION, 0) + 999) / 1000);
         x.selectTrack(i);
         if (start > 0) x.seekTo(start * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
         if ("audio/raw".equals(type)) {
@@ -171,7 +174,7 @@ final class Mix {
       for (int tries = 0; !done; tries++) {
         if ((e != null && e.cancel) || tries > 1000)
           throw new IOException("Audio decode interrupted");
-        int k = sent ? -1 : decoder.dequeueInputBuffer(2000);
+        int k = sent ? -1 : decoder.dequeueInputBuffer(0);
         if (k >= 0) {
           int size = x.readSampleData(decoder.getInputBuffer(k), 0);
           if (size < 0) {
@@ -182,7 +185,7 @@ final class Mix {
             x.advance();
           }
         }
-        buffer = decoder.dequeueOutputBuffer(info, 3000);
+        buffer = decoder.dequeueOutputBuffer(info, k >= 0 ? 0 : 1500);
         if (buffer == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
           MediaFormat f = decoder.getOutputFormat();
           format(f);
@@ -200,6 +203,10 @@ final class Mix {
     }
 
     void add(Editor e, int[] sum, long first, int count, int gain) throws Exception {
+      add(e, sum, first, count, gain, 0);
+    }
+
+    void add(Editor e, int[] sum, long first, int count, int gain, int dest) throws Exception {
       if (gain == 0 || done) return;
       for (int i = 0; i < count; i++) {
         long frame = first + i;
@@ -213,8 +220,8 @@ final class Mix {
             continue;
           }
           int offset = info.offset + (int) sample * channels * 2;
-          sum[2 * i] += gain * data.getShort(offset);
-          sum[2 * i + 1] += gain * data.getShort(offset + (channels == 1 ? 0 : 2));
+          sum[2 * (dest + i)] += gain * data.getShort(offset);
+          sum[2 * (dest + i) + 1] += gain * data.getShort(offset + (channels == 1 ? 0 : 2));
           break;
         }
       }
@@ -226,16 +233,50 @@ final class Mix {
     }
   }
 
+  // Decode the original soundtrack in edit order, switching readers only at jumps.
+  static final class Original implements AutoCloseable {
+    Source reader;
+    int shift;
+
+    void add(Editor e, int[] sum, long frame, int count, int gain) throws Exception {
+      if (gain == 0) return;
+      int done = 0;
+      while (done < count) {
+        long current = frame + done;
+        int index = e.clips.index((int) (current / 48)), delta = e.clips.shift(index);
+        if (reader == null || delta != shift) {
+          close();
+          reader = new Source();
+          shift = delta;
+          reader.open(e, e.uri, (int) (current / 48) + delta);
+          if (reader.done && e.tracks.music.uri == null)
+            throw new IOException("Missing original audio");
+        }
+        int n = (int) Math.min(count - done, e.clips.end(index) * 48L - current);
+        if (n <= 0) throw new IOException("Invalid edit boundary");
+        reader.add(e, sum, current + delta * 48L, n, gain, done);
+        done += n;
+      }
+    }
+
+    public void close() {
+      if (reader != null) {
+        reader.close();
+        reader = null;
+      }
+    }
+  }
+
   static void render(Editor e, File file) throws Exception {
     MediaCodec encoder = null;
     MediaMuxer mux = null;
-    try (Source a = new Source();
+    try (Original a = new Original();
         Source b = new Source()) {
       boolean external = e.tracks.music.uri != null;
       int base = external ? e.tracks.base : 100, song = external ? e.tracks.song : 0;
-      if (base != 0) a.open(e, e.uri, e.in);
+
       if (song != 0) b.open(e, e.tracks.music.uri, e.in - e.tracks.music.start);
-      if (song != 0 && b.done || !external && a.done) throw new IOException("Audio track missing");
+      if (song != 0 && b.done) throw new IOException("Audio track missing");
       MediaFormat f = MediaFormat.createAudioFormat("audio/mp4a-latm", RATE, 2);
       f.setInteger("aac-profile", MediaCodecInfo.CodecProfileLevel.AACObjectLC);
       f.setInteger("bitrate", 192000);

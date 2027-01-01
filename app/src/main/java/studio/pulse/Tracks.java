@@ -13,7 +13,9 @@ class Tracks {
   final Looks looks;
   final Layer music = new Layer(false), video = new Layer(true);
   volatile int generation;
-  float[] peaks, energy;
+  float[] energy;
+  Wave waveform;
+  boolean analyzing;
   float fraction = .42f, aspect = 1;
   int corner = 1, base = 0, song = 100;
 
@@ -194,24 +196,92 @@ class Tracks {
     generation++;
     music.clear();
     video.clear();
-    peaks = energy = null;
+    waveform = null;
+    energy = null;
+    analyzing = false;
+  }
+
+  static final class Wave {
+    final int duration;
+    final float[] peaks, levels;
+    // The worker publishes completed bins only. UI reads up to this watermark.
+    volatile int ready;
+
+    Wave(int ms) {
+      duration = ms;
+      peaks = new float[Math.min(1800000, (ms - 1) / 2 + 1)];
+      levels = new float[Math.min(360000, ms / 10 + 1)];
+    }
+
+    float peak(int a, int b) {
+      return TrackTime.peak(peaks, ready, duration, a, b);
+    }
+  }
+
+  static final android.util.LruCache<String, Wave> cache =
+      new android.util.LruCache<String, Wave>(16 * 1024 * 1024) {
+        protected int sizeOf(String key, Wave wave) {
+          return 4 * (wave.peaks.length + wave.levels.length);
+        }
+      };
+
+  float peak(int begin, int end) {
+    Wave wave = waveform;
+    if (wave == null) return 0;
+    if (music.uri != null) return wave.peak(begin - music.start, end - music.start);
+    float max = 0;
+    while (begin < end && begin < e.duration) {
+      int i = e.clips.index(begin), delta = e.clips.shift(i), next = Math.min(end, e.clips.end(i));
+      max = Math.max(max, wave.peak(begin + delta, next + delta));
+      begin = next;
+    }
+    return max;
+  }
+
+  void remap() {
+    energy = null;
+    Wave wave = waveform;
+    if (wave == null || analyzing) return;
+    energy = new float[Math.min(360000, e.duration / 10 + 1)];
+    for (int i = 0; i < energy.length && i * 10 < e.duration; i++) {
+      int ms = music.uri == null ? e.clips.map(i * 10) : i * 10 - music.start;
+      if (ms >= 0 && ms / 10 < wave.levels.length) energy[i] = wave.levels[ms / 10];
+    }
+    e.timeline.invalidate();
   }
 
   void wave() {
     int id = ++generation;
-    peaks = energy = null;
+    waveform = null;
+    energy = null;
+    analyzing = true;
     e.timeline.invalidate();
-    Uri source = music.uri == null ? e.uri : music.uri;
-    int ms = e.duration, offset = music.uri == null ? 0 : music.start;
+    Uri uri = music.uri == null ? e.uri : music.uri;
+    int fallback = music.uri == null ? e.clips.sourceLength : e.duration;
     new Thread(
             () -> {
               try (Mix.Source reader = new Mix.Source()) {
-                reader.open(e, source, 0);
-                if (reader.done) return;
-                float[] bins = new float[720], levels = new float[Math.min(360000, ms / 10 + 1)];
+                reader.open(e, uri, 0);
+                if (reader.done || id != generation) return;
+                int ms = reader.durationMs > 0 ? reader.durationMs : fallback;
+                String key = uri.toString() + "#" + ms;
+                Wave existing = cache.get(key);
+                if (existing != null) {
+                  e.runOnUiThread(
+                      () -> {
+                        if (id == generation) {
+                          waveform = existing;
+                          analyzing = false;
+                          remap();
+                        }
+                      });
+                  return;
+                }
+                Wave data = new Wave(ms);
+                long last = 0;
                 while (id == generation && !reader.done) {
                   reader.next(null);
-                  if (reader.done || reader.origin >= (ms - offset) * 1000L) break;
+                  if (reader.done || reader.origin >= ms * 1000L) break;
                   TrackTime.analyze(
                       reader.data,
                       reader.info.offset,
@@ -219,20 +289,45 @@ class Tracks {
                       reader.channels,
                       reader.rate,
                       false,
-                      offset * 1000L + reader.origin,
+                      reader.origin,
                       ms,
-                      bins,
-                      levels);
+                      data.peaks,
+                      data.levels);
+                  long now = android.os.SystemClock.elapsedRealtime();
+                  if (now - last >= 75) {
+                    last = now;
+                    data.ready =
+                        Math.max(data.ready, TrackTime.bin(reader.origin, ms, data.peaks.length));
+                    e.runOnUiThread(
+                        () -> {
+                          if (id == generation) {
+                            waveform = data;
+                            e.timeline.invalidate();
+                          }
+                        });
+                  }
                 }
+                if (id != generation) return;
+                data.ready = data.peaks.length;
+                cache.put(key, data);
                 e.runOnUiThread(
                     () -> {
                       if (id == generation) {
-                        energy = levels;
-                        peaks = bins;
+                        waveform = data;
+                        analyzing = false;
+                        remap();
+                      }
+                    });
+              } catch (Exception ex) {
+                android.util.Log.w("Kutlo", "Waveform unavailable", ex);
+              } finally {
+                e.runOnUiThread(
+                    () -> {
+                      if (id == generation && analyzing) {
+                        analyzing = false;
                         e.timeline.invalidate();
                       }
                     });
-              } catch (Exception ignored) {
               }
             },
             "Waveform")

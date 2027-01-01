@@ -105,7 +105,7 @@ final class Projects extends ScrollView {
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
     e.flex(brand, new View(e));
-    TextView beta = text("BETA  0.11", 11, 0xffb1b5bc);
+    TextView beta = text("BETA  0.12", 11, 0xffb1b5bc);
     beta.setLetterSpacing(.08f);
     brand.addView(beta);
     space(22);
@@ -300,6 +300,7 @@ final class Projects extends ScrollView {
                         .putInt("out", state.getInt(1))
                         .putString("layers", state.getString(2))
                         .putString("beats", state.getString(3))
+                        .putString("clips", state.optString(4, ""))
                         .remove("recovery");
                   } catch (Exception ex) {
                     e.toast("Recovery unavailable.");

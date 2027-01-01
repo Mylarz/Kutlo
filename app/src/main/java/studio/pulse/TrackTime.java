@@ -220,6 +220,15 @@ final class TrackTime {
     return sample + offset - trimStart;
   }
 
+  static float peak(float[] bins, int ready, int duration, int begin, int end) {
+    if (begin >= duration || end <= 0 || end <= begin) return 0;
+    int lo = (int) ((long) Math.max(0, begin) * bins.length / duration);
+    int hi = (int) (((long) Math.min(duration, end) * bins.length + duration - 1) / duration);
+    float max = 0;
+    for (int i = lo; i < Math.min(ready, hi); i++) max = Math.max(max, bins[i]);
+    return max;
+  }
+
   static int bin(long timeUs, int duration, int count) {
     if (timeUs < 0 || timeUs >= duration * 1000L) return -1;
     return (int) (timeUs * count / (duration * 1000L));

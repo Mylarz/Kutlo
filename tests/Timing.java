@@ -307,6 +307,62 @@ class Timing {
       throw new AssertionError();
     } catch (IllegalArgumentException expected) {
     }
+    Clips original = Clips.read(10000, "", new java.util.TreeSet<>());
+    Clips split = original.split(2000).split(5000);
+    assert !split.changed && split.size() == 3 && split.index(1999) == 0 && split.index(2000) == 1;
+    Clips deleted = split.remove(1);
+    assert deleted.length == 7000 && deleted.map(1999) == 1999 && deleted.map(2000) == 5000;
+    assert deleted.mapUs(2000333) == 5000333 && deleted.map(6999) == 9999;
+    assert original.length == 10000 && original.size() == 1;
+    Clips beatSections =
+        deleted.beatCut(
+            1,
+            new java.util.TreeSet<>(
+                java.util.Arrays.asList(0, 1000, 2010, 2200, 2220, 6000, 6999)));
+    assert beatSections.size() == 4
+        && beatSections.start[2] == 2200
+        && beatSections.start[3] == 6000;
+    for (int t = 0; t < deleted.length; t++) assert beatSections.map(t) == deleted.map(t);
+    Clips duplicate = deleted.copy(0);
+    assert duplicate.map(2000) == 0 && duplicate.map(4000) == 5000 && duplicate.length == 9000;
+    Clips rearranged = deleted.swap(0, 1);
+    assert rearranged.map(0) == 5000 && rearranged.map(4999) == 9999 && rearranged.map(5000) == 0;
+    assert split.join(1).join(1).save().equals(original.save());
+    assert Clips.read(10000, "", new java.util.TreeSet<>(java.util.Arrays.asList(2000, 5000)))
+        .save()
+        .equals(split.save());
+    assert Clips.ripple(8000, 2000, 5000) == 5000 && Clips.ripple(3500, 2000, 5000) == 2000;
+    try {
+      deleted.join(1);
+      throw new AssertionError();
+    } catch (IllegalArgumentException expected) {
+    }
+    try {
+      original.remove(0);
+      throw new AssertionError();
+    } catch (IllegalArgumentException expected) {
+    }
+    for (String invalid : new String[] {"0,0", "0,10001", "0,35,100", "-1,2"}) {
+      try {
+        Clips.read(10000, invalid, java.util.Collections.emptySortedSet());
+        throw new AssertionError();
+      } catch (IllegalArgumentException expected) {
+      }
+    }
+    for (Clips layout : new Clips[] {original, split, deleted, duplicate, rearranged}) {
+      Clips roundTrip = Clips.read(10000, layout.save(), java.util.Collections.emptySortedSet());
+      for (int t = 0; t < layout.length; t++) {
+        assert roundTrip.map(t) == layout.map(t) && layout.map(t) >= 0 && layout.map(t) < 10000;
+        assert layout.mapUs(t * 1000L + 999) == layout.map(t) * 1000L + 999;
+      }
+    }
+    float[] fine = new float[90000];
+    fine[71001] = .9f;
+    assert TrackTime.peak(fine, 70000, 180000, 142000, 142100) == 0;
+    assert TrackTime.peak(fine, 90000, 180000, 142000, 142100) == .9f;
+    assert TrackTime.peak(fine, 90000, 180000, 142002, 142004) == .9f;
+    assert TrackTime.peak(fine, 90000, 180000, 142004, 142006) == 0;
+    System.out.println("Clip mapping, project round-trip and waveform tests passed");
     System.out.println("Timing checks passed including 282 tempo cases");
   }
 }

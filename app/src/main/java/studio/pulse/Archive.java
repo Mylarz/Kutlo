@@ -141,7 +141,8 @@ final class Archive {
     for (String key : VALUES) if (p.contains(key)) doc.put(key, p.getInt(key, 0));
     doc.put("width", p.getFloat("width", .42f));
     doc.put("layers", layers(p.getString("layers", "[]")));
-    for (String k : new String[] {"name", "bpm", "beats", "cuts", "gradeStack", "fxLayers"})
+    for (String k :
+        new String[] {"name", "bpm", "beats", "cuts", "clips", "gradeStack", "fxLayers"})
       if (p.contains(k)) doc.put(k, p.getString(k, ""));
     try (ZipOutputStream zip =
         new ZipOutputStream(
@@ -203,6 +204,7 @@ final class Archive {
           if (!part.isEmpty() && Integer.parseInt(part) < 0) throw new IOException();
         prefs.putString(key, text);
       }
+      prefs.putString("clips", doc.optString("clips", ""));
       prefs.putFloat("width", Math.max(.05f, Math.min(1, (float) doc.optDouble("width", .42))));
       prefs.putString("fxLayers", doc.optString("fxLayers", "[]"));
       prefs

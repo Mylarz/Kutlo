@@ -159,7 +159,7 @@ final class SurfaceExport implements AutoCloseable {
       int transfer = f.getInteger("color-transfer", 0);
       require(transfer != 6 && transfer != 7, "Use compatibility mode for HDR");
       extractor.selectTrack(i);
-      extractor.seekTo(e.in * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+      extractor.seekTo(e.clips.mapUs(e.in * 1000L), MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
       decoder = MediaCodec.createDecoderByType(mime);
       decoder.configure(f, output, null, 0);
       decoder.start();
@@ -209,8 +209,19 @@ final class SurfaceExport implements AutoCloseable {
     require(haveImage && !e.cancel, "No decoded image");
   }
 
+  long previousSource = -1;
+
   void draw(long t, long pts) throws Exception {
-    advance(t);
+    long source = e.clips.mapUs(t);
+    if (previousSource >= 0 && (source < previousSource || source - previousSource > 500000)) {
+      decoder.flush();
+      pending = -1;
+      inputDone = outputDone = haveImage = false;
+      available.drainPermits();
+      extractor.seekTo(source, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+    }
+    previousSource = source;
+    advance(source);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(EXTERNAL, textures[0]);
     glUniformMatrix4fv(transform, 1, false, matrix, 0);

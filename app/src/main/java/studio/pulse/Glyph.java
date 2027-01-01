@@ -13,6 +13,24 @@ final class Glyph extends Drawable {
     name = n;
     String s;
     switch (n) {
+      case "Split":
+        s = "M12 2V22M8 6H3V18H8M16 6H21V18H16";
+        break;
+      case "Delete":
+        s = "M3 6H21M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17";
+        break;
+      case "Copy":
+        s = "M8 8H21V21H8ZM15 5V3H3V15H5";
+        break;
+      case "Left":
+        s = "M3 12H21M10 5L3 12L10 19";
+        break;
+      case "Right":
+        s = "M3 12H21M14 5L21 12L14 19";
+        break;
+      case "Merge":
+        s = "M2 12H9M5 8L9 12L5 16M22 12H15M19 8L15 12L19 16M12 4V20";
+        break;
       case "Join":
         s = "M2 5H10V19H2ZM14 5H22V19H14Z";
         break;
@@ -75,6 +93,7 @@ final class Glyph extends Drawable {
       case "FX":
         s = "M4 5H20M4 12H20M4 19H20M8 3V7M16 10V14M10 17V21";
         break;
+      case "Beat cut":
       case "BPM":
         s = "M2 12H6L9 4L14 20L17 12H22";
         break;
