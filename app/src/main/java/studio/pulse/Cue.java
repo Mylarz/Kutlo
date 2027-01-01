@@ -38,6 +38,23 @@ class Cue {
     return fadeIn != 0 || fadeOut != 0 || scaleIn != scaleOut;
   }
 
+  Cue duplicateAt(int first, int limit) {
+    Cue q = new Cue(line, start, end);
+    q.preset(this);
+    q.parent = parent;
+    q.x2 = x2;
+    q.y2 = y2;
+    q.motion = motion;
+    q.a = a;
+    q.b = b;
+    q.highlights.addAll(highlights);
+    if (timed()) q.taps = taps.clone();
+    for (java.util.Map.Entry<Integer, float[]> entry : keys.entrySet())
+      q.keys.put(entry.getKey(), entry.getValue().clone());
+    q.retime(first, (int) Math.min(limit, (long) first + end - start));
+    return q;
+  }
+
   void retime(int first, int last) {
     if (first < 0 || last <= first)
       throw new IllegalArgumentException("Place the end after the start.");

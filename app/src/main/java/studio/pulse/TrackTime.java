@@ -1,6 +1,29 @@
 package studio.pulse;
 
 final class TrackTime {
+  static int step(int t, int direction, int length, int fps) {
+    if (fps < 1 || fps > 240) fps = 30;
+    long frame = Math.round(t * fps / 1000d);
+    long center = Math.round(frame * 1000d / fps);
+    if (direction > 0 && center <= t) frame++;
+    if (direction < 0 && center >= t) frame--;
+    return (int) Math.max(0, Math.min(length - 1L, Math.round(frame * 1000d / fps)));
+  }
+
+  static int parseClock(String value, int length) {
+    String[] parts = value.trim().split(":", -1);
+    if (parts.length > 2
+        || !parts[parts.length - 1].matches("[0-9]{1,7}([.][0-9]{1,3})?")
+        || (parts.length == 2 && !parts[0].matches("[0-9]{1,5}"))) return -1;
+    double seconds = Double.parseDouble(parts[parts.length - 1]);
+    if (parts.length == 2) {
+      if (seconds >= 60) return -1;
+      seconds += 60 * Integer.parseInt(parts[0]);
+    }
+    long t = Math.round(seconds * 1000);
+    return t < length ? (int) t : -1;
+  }
+
   static int sample16(java.nio.ByteBuffer data, int at, int bytes, boolean floating) {
     if (floating) return Math.max(-32768, Math.min(32767, Math.round(data.getFloat(at) * 32768f)));
     if (bytes == 1) return ((data.get(at) & 255) - 128) << 8;

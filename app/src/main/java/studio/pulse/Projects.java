@@ -233,7 +233,7 @@ final class Projects extends ScrollView {
   }
 
   static void press(View v) {
-    if (!motion()) return;
+    if (!motion() || v.getStateListAnimator() != null) return;
     android.animation.StateListAnimator states = new android.animation.StateListAnimator();
     for (boolean down : new boolean[] {true, false}) {
       float scale = down ? .966f : 1f;
@@ -250,17 +250,14 @@ final class Projects extends ScrollView {
   }
 
   boolean launch = true;
-  Bitmap mark;
-
   FrameLayout intro;
-  ImageView destination;
 
   void finishIntro() {
-    if (intro == null) return;
-    e.shell.removeView(intro);
-    if (destination != null) destination.setAlpha(1f);
-    destination = null;
+    FrameLayout layer = intro;
+    if (layer == null) return;
     intro = null;
+    layer.animate().cancel();
+    e.shell.removeView(layer);
   }
 
   @Override
@@ -269,75 +266,67 @@ final class Projects extends ScrollView {
     return super.dispatchTouchEvent(event);
   }
 
-  void animateLogo(ImageView icon, TextView title) {
-    if (!launch || !motion() || mark == null) return;
-    destination = icon;
-    icon.setAlpha(0f);
-    FrameLayout layer = new FrameLayout(e);
-    intro = layer;
+  void setMark(ImageView target) {
+    target.setImageResource(
+        getResources().getIdentifier("kutlo_mark", "drawable", e.getPackageName()));
+  }
+
+  void animateLogo() {
+    if (!launch || !motion()) return;
+    FrameLayout layer = intro = new FrameLayout(e);
     layer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-    View backdrop = new View(e);
-    backdrop.setBackgroundColor(bg);
-    layer.addView(backdrop, -1, -1);
+    layer.setBackgroundColor(bg);
     ImageView badge = new ImageView(e);
-    badge.setImageBitmap(mark);
-    GradientDrawable shape = card(bg);
-    shape.setCornerRadius(e.d(40));
-    badge.setBackground(shape);
-    badge.setClipToOutline(true);
-    int size = e.d(96);
+    setMark(badge);
+    int size = e.d(116);
     layer.addView(badge, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
     e.shell.addView(layer, -1, -1);
-    layer.addOnLayoutChangeListener(
-        new OnLayoutChangeListener() {
-          public void onLayoutChange(
-              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-            layer.removeOnLayoutChangeListener(this);
-            if (intro != layer) return;
-            if (!icon.isAttachedToWindow() || icon.getWidth() == 0) {
-              finishIntro();
-              return;
-            }
-            int[] from = new int[2], to = new int[2];
-            badge.getLocationInWindow(from);
-            icon.getLocationInWindow(to);
-            float dx = to[0] - from[0] + (icon.getWidth() - size) * .5f,
-                dy = to[1] - from[1] + (icon.getHeight() - size) * .5f;
-            float end = icon.getWidth() / (float) size;
-            badge.setRotation(-10);
-            badge
-                .animate()
-                .translationX(dx)
-                .translationY(dy)
-                .rotation(0)
-                .scaleX(end)
-                .scaleY(end)
-                .setInterpolator(new android.view.animation.PathInterpolator(.55f, 0f, .15f, 1f))
-                .setDuration(465)
-                .withEndAction(
-                    () -> {
-                      if (intro == layer) finishIntro();
-                    })
-                .start();
-            backdrop
-                .animate()
-                .alpha(0)
-                .setStartDelay(90)
-                .setDuration(260)
-                .setInterpolator(ease)
-                .start();
-            title.setAlpha(0f);
-            title.setTranslationX(-e.d(10));
-            title
-                .animate()
-                .translationX(0)
-                .alpha(1)
-                .setStartDelay(255)
-                .setDuration(215)
-                .setInterpolator(ease)
-                .start();
-          }
-        });
+    badge.setScaleX(.91f);
+    badge.setScaleY(.91f);
+    badge.animate().scaleX(1).scaleY(1).setInterpolator(ease).setDuration(305).start();
+    layer
+        .animate()
+        .alpha(0f)
+        .setStartDelay(185)
+        .setDuration(215)
+        .setInterpolator(ease)
+        .withEndAction(
+            () -> {
+              if (intro == layer) finishIntro();
+            })
+        .start();
+  }
+
+  static void resize(ViewGroup box) {
+    if (!motion() || !box.isLaidOut()) return;
+    android.transition.TransitionSet change = new android.transition.TransitionSet();
+    change.addTransition(new android.transition.ChangeBounds());
+    change.addTransition(new android.transition.Fade());
+    change.setDuration(185).setInterpolator(ease);
+    android.transition.TransitionManager.beginDelayedTransition(box, change);
+  }
+
+  static void toggleSection(View section) {
+    resize((ViewGroup) section.getParent());
+    section.setVisibility(section.getVisibility() == GONE ? VISIBLE : GONE);
+  }
+
+  static void leave(View page, int distance) {
+    ViewGroup parent = (ViewGroup) page.getParent();
+    if (parent == null) return;
+    page.animate().cancel();
+    boolean animate = motion() && page.isLaidOut() && parent.isAttachedToWindow();
+    parent.removeView(page);
+    if (!animate) return;
+    parent.getOverlay().add(page);
+    page.animate()
+        .alpha(0f)
+        .translationY(distance)
+        .setStartDelay(0)
+        .setDuration(145)
+        .setInterpolator(new android.view.animation.AccelerateInterpolator())
+        .withEndAction(() -> parent.getOverlay().remove(page))
+        .start();
   }
 
   ArrayList<String> trash() {
@@ -545,27 +534,17 @@ final class Projects extends ScrollView {
     requestApplyInsets();
     cancelCovers();
     boolean opening = launch;
+    if (!opening) enter(list, e.d(9), 0, 185);
     list.removeAllViews();
     LinearLayout brand = e.row();
     list.addView(brand, -1, e.d(46));
     ImageView icon = new ImageView(e);
-    if (mark == null) {
-      BitmapFactory.Options opts = new BitmapFactory.Options();
-      opts.inSampleSize = 4;
-      mark =
-          BitmapFactory.decodeResource(
-              getResources(),
-              getResources().getIdentifier("icon", "drawable", e.getPackageName()),
-              opts);
-    }
-    icon.setImageBitmap(mark);
-    icon.setBackground(card(bg));
-    icon.setClipToOutline(true);
+    setMark(icon);
     brand.addView(icon, e.d(40), e.d(40));
     TextView wordmark = text(" Kutlo", 24, -1);
     wordmark.setLetterSpacing(-.04f);
     brand.addView(wordmark);
-    animateLogo(icon, wordmark);
+    animateLogo();
     launch = false;
     e.flex(brand, new View(e));
     String appVersion = "";

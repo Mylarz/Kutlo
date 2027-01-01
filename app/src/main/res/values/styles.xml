@@ -1,5 +1,7 @@
 <resources>
   <style name="Kutlo" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/kutlo_launch</item>
+    <item name="android:windowSplashScreenBackground">#121315</item>
     <item name="android:windowBackground">#121315</item>
     <item name="android:colorAccent">#78E4C0</item>
     <item name="android:colorControlActivated">#78E4C0</item>
@@ -10,8 +12,13 @@
     <item name="android:alertDialogTheme">@style/KutloDialog</item>
   </style>
   <style name="KutloDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <item name="android:windowAnimationStyle">@style/SheetMotion</item>
     <item name="android:colorAccent">#78E4C0</item>
     <item name="android:colorControlActivated">#78E4C0</item>
     <item name="android:colorBackground">#222326</item>
+  </style>
+  <style name="SheetMotion">
+    <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
+    <item name="android:windowExitAnimation">@anim/sheet_exit</item>
   </style>
 </resources>

@@ -280,6 +280,7 @@ final class Grade {
     for (LinearLayout page : pages) box.addView(page);
     java.util.function.IntConsumer select =
         n -> {
+          if (tabs.isLaidOut()) Projects.enter(pages[n], e.d(10), 0, 175);
           for (int k = 0; k < pages.length; k++) {
             pages[k].setVisibility(n == k ? android.view.View.VISIBLE : android.view.View.GONE);
             ((TextView) tabs.getChildAt(k)).setTextColor(n == k ? Editor.mint : -1);
@@ -368,8 +369,26 @@ final class Grade {
     m.postConcat(
         new ColorMatrix(
             new float[] {
-              u + .393f * s, .769f * s, .189f * s, 0, 0, .349f * s, u + .686f * s, .168f * s, 0, 0,
-              .272f * s, .534f * s, u + .131f * s, 0, 0, 0, 0, 0, 1, 0
+              u + .393f * s,
+              .769f * s,
+              .189f * s,
+              0,
+              0,
+              .349f * s,
+              u + .686f * s,
+              .168f * s,
+              0,
+              0,
+              .272f * s,
+              .534f * s,
+              u + .131f * s,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0
             }));
     float neg = v[15] * .01f, g = 1 - 2 * neg, t = v[16] * .48f, o = 255 * neg;
     m.postConcat(

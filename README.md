@@ -1,6 +1,14 @@
-# Kutlo Beta 0.16 for Android 10+
+# Kutlo Beta 0.17 for Android 10+
 
-Install over 0.15 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+Install over 0.16 to keep your drafts. Add text and Edit text retain their original sheet. Other tools open inside the workspace. Use Back to return.
+
+## 0.17 playback and motion
+
+Hold Play to loop a selected caption, video section or audio section. With no selection, playback loops the trim. Tap Pause to end the loop. Preview loops leave the export range unchanged.
+
+Hold the clock to jump to a timestamp like 01:23.450 or enter seconds. Hold the frame arrows to move between markers, cuts and selected keyframes. Tap an arrow to step on a grid estimated from the source frame count and duration. Variable frame rate footage is approximate. The fallback is 30 fps.
+
+Duplicate caption now retains synced word times and scales keyframes to fit the remaining trim. Buttons, workspace panels, tabs, drawers and export choices have motion feedback. Launch and Home use the freestanding K. The launcher icon stays unchanged.
 
 ## 0.16 projects
 

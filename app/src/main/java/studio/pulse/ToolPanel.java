@@ -194,6 +194,7 @@ final class ToolPanel {
       v.setText(names[i]);
       v.setChecked(i == index);
       int j = i;
+      Projects.press(v);
       v.setOnClickListener(a -> pick.choose(this, j));
       options.addView(v, -1, e.d(48));
     }
@@ -211,6 +212,7 @@ final class ToolPanel {
           for (int j = 0; j < rail.getChildCount(); j++) {
             TextView v = (TextView) rail.getChildAt(j);
             boolean on = j == selected[slot];
+            if (on && !v.isSelected() && v.isLaidOut()) Projects.enter(v, -e.d(2), 0, 125);
             v.setSelected(on);
             v.setTextColor(on ? Editor.mint : 0xffd0d4da);
             v.setBackground(e.projects.card(on ? 0xff304840 : Editor.panel));
@@ -252,7 +254,7 @@ final class ToolPanel {
     e.active = null;
     ((InputMethodManager) e.getSystemService(Context.INPUT_METHOD_SERVICE))
         .hideSoftInputFromWindow(page.getWindowToken(), 0);
-    ((ViewGroup) page.getParent()).removeView(page);
+    Projects.leave(page, e.d(home ? 18 : 32));
     if (home) {
       e.projects.setVisibility(View.VISIBLE);
       e.projects.requestApplyInsets();
@@ -263,6 +265,11 @@ final class ToolPanel {
       e.expand.setVisibility(View.VISIBLE);
       e.top.setVisibility(View.VISIBLE);
       e.transport.setVisibility(View.VISIBLE);
+      if (!expanded) {
+        Projects.enter(e.timeline, e.d(10), 0, 170);
+        Projects.enter(e.dockScroll, e.d(10), 0, 170);
+      }
+      Projects.enter(e.top, -e.d(8), 0, 170);
       e.overlay.invalidate();
     }
     if (closed != null) closed.run();
@@ -300,7 +307,9 @@ final class ToolPanel {
       if (height < 550) size = Math.min(size, (int) (height * .55f));
       e.root.addView(page, -1, e.d(size));
     }
-    Projects.enter(page, e.d(home ? 10 : 16), 0, 185);
+    Projects.enter(page, e.d(home ? 20 : 34), 0, 220);
+    for (int i = 1; i < Math.min(content.getChildCount(), 6); i++)
+      Projects.enter(content.getChildAt(i), e.d(7), i * 14L, 165);
     return this;
   }
 }

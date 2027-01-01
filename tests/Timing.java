@@ -2,6 +2,7 @@ package studio.pulse;
 
 class Timing {
   public static void main(String[] args) {
+    navigationChecks();
     Cue q = new Cue("one two three", 100, 3100);
     assert q.at(99).isEmpty();
     assert q.at(100).equals(q.line);
@@ -482,5 +483,35 @@ class Timing {
       }
     }
     System.out.println("150 audio layouts passed including unaligned cuts at 48 kHz");
+  }
+
+  static void navigationChecks() {
+    for (int fps : new int[] {24, 25, 30, 50, 60, 120}) {
+      int t = 0;
+      for (int i = 1; i <= fps * 60; i++) {
+        int next = TrackTime.step(t, 1, 100000, fps);
+        assert next > t && TrackTime.step(next, -1, 100000, fps) == t;
+        t = next;
+      }
+      assert t == 60000;
+      assert TrackTime.step(0, -1, 1000, fps) == 0 && TrackTime.step(999, 1, 1000, fps) == 999;
+    }
+    assert TrackTime.parseClock("01:23.450", 90000) == 83450;
+    assert TrackTime.parseClock("83.45", 90000) == 83450;
+    assert TrackTime.parseClock("00:00.001", 10) == 1;
+    for (String invalid :
+        new String[] {
+          "00:60", "01:", ":", "-1", "1.0001", "2:0:1", "NaN", "90", "1:30", "99999999"
+        }) assert TrackTime.parseClock(invalid, 90000) == -1;
+    Cue sourceCue = new Cue("a b", 100, 1100);
+    sourceCue.style = 1;
+    sourceCue.taps = new int[] {150, 600};
+    sourceCue.keys.put(600, new float[] {.42f, .5f, 120, 0, 85});
+    Cue shortened = sourceCue.duplicateAt(2000, 2500);
+    assert shortened.timed() && shortened.taps[0] == 2025 && shortened.taps[1] == 2250;
+    assert shortened.at(2249).equals("a") && shortened.at(2250).equals("a b");
+    shortened.keys.get(2250)[0] = 0;
+    assert sourceCue.keys.get(600)[0] == .42f && sourceCue.taps[0] == 150;
+    System.out.println("Frame steps, exact timestamps and independent caption timing passed");
   }
 }

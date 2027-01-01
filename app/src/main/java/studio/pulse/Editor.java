@@ -297,12 +297,14 @@ public final class Editor extends Activity {
         a -> {
           if (!busy) action.run();
         });
+    Projects.press(v);
     r.addView(v, -2, d(48));
     return v;
   }
 
   void icon(TextView v, String name, int color) {
     if (name.equals(v.getTag())) return;
+    if (v.isLaidOut()) Projects.enter(v, d(3), 0, 125);
     v.setTag(name);
     v.setText("");
     v.setContentDescription(name);
@@ -439,6 +441,12 @@ public final class Editor extends Activity {
               pause();
               seek(in);
             });
+    clock.setOnLongClickListener(
+        v -> {
+          jumpTime();
+          return true;
+        });
+    clock.setContentDescription("Return to trim start. Hold to go to a time.");
     clock.setTypeface(Typeface.MONOSPACE);
     clock.setTextSize(12);
     clock.setTextColor(0xffeef0f3);
@@ -453,10 +461,15 @@ public final class Editor extends Activity {
             "",
             () -> {
               pause();
-              seek(pos - 33);
+              seek(TrackTime.step(pos, -1, duration, sourceFps));
             });
     icon(back, "Previous", 0xffcdd1d6);
-    back.setContentDescription("Back 33 milliseconds");
+    back.setContentDescription("Previous frame. Hold for previous marker.");
+    back.setOnLongClickListener(
+        v -> {
+          if (ready && !busy && active == null) jump(false);
+          return true;
+        });
     play = button(bar, "", this::toggle);
     icon(play, "Play", mint);
     TextView forward =
@@ -465,10 +478,20 @@ public final class Editor extends Activity {
             "",
             () -> {
               pause();
-              seek(pos + 33);
+              seek(TrackTime.step(pos, 1, duration, sourceFps));
             });
     icon(forward, "Next", 0xffcdd1d6);
-    forward.setContentDescription("Forward 33 milliseconds");
+    forward.setContentDescription("Next frame. Hold for next marker.");
+    forward.setOnLongClickListener(
+        v -> {
+          if (ready && !busy && active == null) jump(true);
+          return true;
+        });
+    play.setOnLongClickListener(
+        v -> {
+          loopPreview();
+          return true;
+        });
     LinearLayout right = row();
     right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
     flex(bar, right);
@@ -506,6 +529,11 @@ public final class Editor extends Activity {
   void expandPreview() {
     if (active != null) return;
     wide = !wide;
+    if (!wide) {
+      Projects.enter(timeline, d(14), 0, 185);
+      Projects.enter(dockScroll, d(9), 25, 165);
+    }
+    Projects.enter(transport, d(6), 0, 155);
     overlay.invalidate();
     timeline.setVisibility(wide ? View.GONE : View.VISIBLE);
     dockScroll.setVisibility(wide ? View.GONE : View.VISIBLE);
@@ -663,6 +691,12 @@ public final class Editor extends Activity {
     pause();
     TreeSet<Integer> points = new TreeSet<>(beats);
     points.addAll(cuts);
+    if (tracks.music.edits != null)
+      for (int edge : tracks.music.edits.start) {
+        long marker = (long) tracks.music.start + edge;
+        if (marker < duration) points.add((int) marker);
+      }
+    points.removeIf(marker -> marker < 0 || marker >= duration);
     if (selected != null) points.addAll(selected.keys.keySet());
     Integer t = next ? points.higher(pos) : points.lower(pos);
     if (t == null) toast("No more markers in this direction.");
@@ -1603,10 +1637,19 @@ public final class Editor extends Activity {
             for (MediaPlayer.TrackInfo info : m.getTrackInfo())
               if (info.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
                 originalSound = true;
+            sourceFps = 30;
             vw = Math.max(1, m.getVideoWidth());
             vh = Math.max(1, m.getVideoHeight());
             try (MediaMetadataRetriever r = new MediaMetadataRetriever()) {
               r.setDataSource(this, u);
+              try {
+                int count =
+                    Integer.parseInt(
+                        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT));
+                int fps = Math.round(count * 1000f / m.getDuration());
+                if (fps >= 1 && fps <= 240) sourceFps = fps;
+              } catch (NumberFormatException ignored) {
+              }
               int rot = Integer.parseInt(r.extractMetadata(24));
               int w = Integer.parseInt(r.extractMetadata(18)),
                   h = Integer.parseInt(r.extractMetadata(19));
@@ -1656,6 +1699,10 @@ public final class Editor extends Activity {
             m.setOnCompletionListener(
                 a -> {
                   if (a != player || !ready) return;
+                  if (loopIn >= 0 && clips.end(playingClip) >= loopOut) {
+                    replay();
+                    return;
+                  }
                   if (clips.end(playingClip) < out) nextSection();
                   else {
                     tracks.sync(false, false);
@@ -1695,6 +1742,8 @@ public final class Editor extends Activity {
   }
 
   void pause() {
+    loopIn = loopOut = -1;
+    root.removeCallbacks(tick);
     if (ready && player.isPlaying()) player.pause();
     if (ready) tracks.sync(false, false);
     icon(play, "Play", mint);
@@ -1709,6 +1758,79 @@ public final class Editor extends Activity {
       tracks.sync(player.isPlaying(), true);
       update();
     }
+  }
+
+  int sourceFps = 30, loopIn = -1, loopOut = -1;
+
+  void loopPreview() {
+    if (!ready || busy || active != null) return;
+    boolean was = loopIn >= 0;
+    pause();
+    if (was) {
+      toast("Loop off");
+      return;
+    }
+    int first = in, last = out;
+    if (selected != null) {
+      first = Math.max(first, selected.start);
+      last = Math.min(last, selected.end);
+    } else if (cutting) {
+      Clips range = audioMode && tracks.music.uri != null ? tracks.music.edits : clips;
+      int offset = audioMode ? tracks.music.start : 0;
+      if (range == null || range.sourceAt(pos, offset) < 0) {
+        toast("Select a section first.");
+        return;
+      }
+      int i = range.index(pos - offset);
+      first = Math.max(first, offset + range.start[i]);
+      last = (int) Math.min(last, (long) offset + range.end(i));
+    }
+    if (last - first < 50) {
+      toast("Choose a longer section inside the trim.");
+      return;
+    }
+    loopIn = first;
+    loopOut = last;
+    seek(first);
+    toggle();
+    toast("Looping preview · Tap pause to stop");
+  }
+
+  void replay() {
+    seek(loopIn);
+    if (!player.isPlaying()) player.start();
+    tracks.sync(true, true);
+    root.removeCallbacks(tick);
+    root.postOnAnimation(tick);
+  }
+
+  void jumpTime() {
+    if (!ready || busy || active != null) return;
+    pause();
+    EditText input = new EditText(this);
+    input.setSingleLine();
+    input.setText(clock.getText());
+    input.selectAll();
+    input.setHint("Minutes:seconds.milliseconds");
+    input.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789:."));
+    ToolPanel pane =
+        new ToolPanel(this)
+            .setTitle("Go to time")
+            .setMessage("Enter seconds or a timestamp, for example 01:23.450.")
+            .setView(input)
+            .setPositiveButton("Go", null)
+            .show();
+    pane.getButton(-1)
+        .setOnClickListener(
+            v -> {
+              int t = TrackTime.parseClock(input.getText().toString(), duration);
+              if (t < 0) {
+                input.setError("Enter a time inside the video.");
+                return;
+              }
+              pane.dismiss();
+              seek(t);
+            });
   }
 
   void toggle() {
@@ -1734,6 +1856,10 @@ public final class Editor extends Activity {
         public void run() {
           if (!ready || !player.isPlaying()) return;
           pos = position();
+          if (loopIn >= 0 && pos >= loopOut) {
+            replay();
+            return;
+          }
           if (pos >= clips.end(playingClip) && pos < out) {
             nextSection();
             return;
@@ -1831,6 +1957,8 @@ public final class Editor extends Activity {
     Window w = dialog.getWindow();
     w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     w.setGravity(Gravity.BOTTOM);
+    if (Projects.motion())
+      w.setWindowAnimations(getResources().getIdentifier("SheetMotion", "style", getPackageName()));
     w.setDimAmount(.1f);
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     dialog.setOnShowListener(
@@ -2124,18 +2252,11 @@ public final class Editor extends Activity {
     LinearLayout details = new LinearLayout(this);
     details.setOrientation(1);
     details.setVisibility(View.GONE);
-    option(
-        controls,
-        "Motion",
-        () ->
-            details.setVisibility(details.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    option(controls, "Motion", () -> Projects.toggleSection(details));
     LinearLayout layout = new LinearLayout(this);
     layout.setOrientation(1);
     layout.setVisibility(View.GONE);
-    option(
-        controls,
-        "Layout",
-        () -> layout.setVisibility(layout.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+    option(controls, "Layout", () -> Projects.toggleSection(layout));
     refreshFont =
         () -> {
           face.setText(
@@ -2681,6 +2802,7 @@ public final class Editor extends Activity {
           };
       swatch.setContentDescription(desc[i]);
       flex(palette, swatch);
+      Projects.press(swatch);
       swatch.setOnClickListener(
           v -> {
             temp.color = color;
@@ -3589,36 +3711,18 @@ public final class Editor extends Activity {
     pause();
     Cue src = selected;
     int a = src.end < out - 99 ? src.end : src.start;
-    Cue q =
-        new Cue(
-            src.line, a, (int) Math.min(a >= out ? duration : out, (long) a + src.end - src.start));
-    q.styleFrom(src);
-    q.animation = src.animation;
-    q.highlights.addAll(src.highlights);
-    q.parent = src.parent;
-    q.accent = src.accent;
-    q.x = src.x;
-    q.y = src.y;
-    q.x2 = src.x2;
-    q.y2 = src.y2;
-    q.motion = src.motion;
-    q.invert = src.invert;
-    q.blur = src.blur;
-    q.a = src.a;
-    q.b = src.b;
-    q.font = src.font;
-    q.glow = src.glow;
-    q.spacing = src.spacing;
-    for (Map.Entry<Integer, float[]> entry : src.keys.entrySet()) {
-      int shifted = entry.getKey() + a - src.start;
-      if (shifted < q.end) q.keys.put(shifted, entry.getValue().clone());
+    Cue q;
+    try {
+      q = src.duplicateAt(a, a >= out ? duration : out);
+    } catch (IllegalArgumentException ex) {
+      toast("Leave more room for this caption.");
+      return;
     }
-    q.size = src.size;
-    q.style = src.style;
-    q.color = src.color;
     if (a == src.start) {
-      q.y = q.y > .5f ? q.y - .15f : q.y + .15f;
-      q.y2 = q.y;
+      float delta = q.y > .5f ? -.15f : .15f;
+      q.y += delta;
+      q.y2 += delta;
+      for (float[] key : q.keys.values()) key[1] += delta;
     }
     cues.add(q);
     selected = q;
@@ -3959,6 +4063,7 @@ public final class Editor extends Activity {
     }
 
     void rebuild() {
+      Projects.resize(box);
       box.removeAllViews();
       TrackTime.Export config = settings();
       TextView summary =
@@ -4001,6 +4106,7 @@ public final class Editor extends Activity {
                 + ", "
                 + selected
                 + (locked ? ", fixed" : expanded == i ? ", expanded" : ", collapsed"));
+        if (!locked) Projects.press(row);
         if (!locked)
           row.setOnClickListener(
               v -> {
